@@ -2238,5 +2238,60 @@ initialise();
   }
 })();
 </script>
+  <script>
+(() => {
+  function fixStockButton() {
+    const btn = document.getElementById("stockAddButton");
+    if (!btn) return;
+
+    const headings = [...document.querySelectorAll("h1,h2,h3")];
+
+    const heading = headings.find(el =>
+      el.textContent.toLowerCase().includes("available products")
+    ) || headings.find(el =>
+      el.textContent.toLowerCase().includes("product sales")
+    );
+
+    if (heading && btn.previousElementSibling !== heading) {
+      heading.insertAdjacentElement("afterend", btn);
+    }
+
+    const styles = {
+      display: "block",
+      position: "relative",
+      width: "100%",
+      margin: "16px 0",
+      padding: "16px",
+      background: "#087f50",
+      color: "#ffffff",
+      border: "2px solid #20c982",
+      borderRadius: "12px",
+      fontSize: "16px",
+      fontWeight: "900",
+      textAlign: "center",
+      visibility: "visible",
+      opacity: "1",
+      boxShadow: "0 4px 15px rgba(0,0,0,.3)",
+      zIndex: "20",
+      cursor: "pointer"
+    };
+
+    Object.entries(styles).forEach(([key, value]) => {
+      btn.style.setProperty(
+        key.replace(/[A-Z]/g, m => "-" + m.toLowerCase()),
+        value,
+        "important"
+      );
+    });
+  }
+
+  new MutationObserver(fixStockButton).observe(
+    document.body,
+    { childList: true, subtree: true }
+  );
+
+  fixStockButton();
+})();
+</script>
 </body>
 </html>
