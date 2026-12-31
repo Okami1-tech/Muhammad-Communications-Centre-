@@ -1,0 +1,21 @@
+
+{
+  "id": "./",
+  "name": "Muhammad Communications Centre",
+  "short_name": "MCC",
+  "description": "Muhammad Communications Centre - Phone Charging, POS and Accessories.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#101a15",
+  "theme_color": "#087f50",
+  "icons": [
+    {
+      "src": "./Mcc.jpg",
+      "sizes": "any",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}
