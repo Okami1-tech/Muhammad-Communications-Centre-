@@ -8,12 +8,11 @@
 <meta name="description" content="Kiosk Tracker Business Management System">
 <title>Kiosk Tracker</title>
 
-<link rel="icon" href="/Mcc.jpg">
-<link rel="apple-touch-icon" href="/Mcc.jpg">
-<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="./Mcc.jpg">
+<link rel="apple-touch-icon" href="./Mcc.jpg">
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="/config.js"></script>
+<script src="./config.js"></script>
 
 <style>
 :root {
@@ -126,7 +125,7 @@ td{padding:12px;border-top:1px solid var(--line);font-size:12px}
 <body>
 <div id="loginScreen" class="login-screen">
   <div class="login-card">
-    <img src="/Mcc.jpg" class="login-logo" onerror="this.style.display='none'">
+    <img src="./Mcc.jpg" class="login-logo" onerror="this.style.display='none'">
     <h1>Kiosk Tracker</h1>
     <p>Owner access · Business management system</p>
     <form id="loginForm">
@@ -146,7 +145,7 @@ td{padding:12px;border-top:1px solid var(--line);font-size:12px}
 <div id="app" class="app hidden">
   <header class="topbar">
     <div class="brand">
-      <img src="/Mcc.jpg" onerror="this.style.display='none'">
+      <img src="./Mcc.jpg" onerror="this.style.display='none'">
       <span>Kiosk Tracker</span>
     </div>
     <div class="top-right">
@@ -203,6 +202,7 @@ let selectedPhotoType = null;
 let pendingDropoff = null;
 let inactivityTimer = null;
 
+const OWNER_EMAIL = "akradaapp@gmail.com";
 const INACTIVITY_LIMIT_MS = 30 * 60 * 1000;
 const $ = id => document.getElementById(id);
 const money = value => "₦" + Number(value || 0).toLocaleString("en-NG",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -333,23 +333,22 @@ async function initialise(){
   const {data:{session},error}=await db.auth.getSession();
   if(error) throw error;
 
-  if(session) await loadUser(session.user);
+  if(session){
+   try{
+    await loadUser(session.user);
+   }catch(sessionError){
+    console.error("Saved session could not be authorised:",sessionError);
+    await db.auth.signOut({scope:"local"});
+   }
+  }
 
-  db.auth.onAuthStateChange((event,session)=>{
+  db.auth.onAuthStateChange((event)=>{
    if(event==="SIGNED_OUT"){
     currentUser=null;
     profile=null;
     clearTimeout(inactivityTimer);
     $("app").classList.add("hidden");
     $("loginScreen").classList.remove("hidden");
-   }
-   if(event==="SIGNED_IN" && session){
-    setTimeout(()=>{
-     loadUser(session.user).catch(async error=>{
-      console.error(error);
-      await lockApp("Owner access could not be verified. Please try again.");
-     });
-    },0);
    }
   });
  }catch(error){
@@ -360,6 +359,7 @@ async function initialise(){
 
 $("loginForm").addEventListener("submit",async event=>{
  event.preventDefault();
+
  if(!db){
   $("loginError").textContent="The application is still connecting. Try again.";
   return;
@@ -377,20 +377,9 @@ $("loginForm").addEventListener("submit",async event=>{
  $("loginError").textContent="";
 
  try{
-  const response=await fetch("/api/access",{
-   method:"POST",
-   headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({code})
-  });
-
-  const result=await response.json().catch(()=>({}));
-
-  if(!response.ok) throw new Error(result.error||"Access verification failed.");
-  if(!result.token_hash) throw new Error("The access service returned an invalid response.");
-
-  const {data,error}=await db.auth.verifyOtp({
-   token_hash:result.token_hash,
-   type:"magiclink"
+  const {data,error}=await db.auth.signInWithPassword({
+   email:OWNER_EMAIL,
+   password:code
   });
 
   if(error) throw error;
@@ -400,7 +389,10 @@ $("loginForm").addEventListener("submit",async event=>{
   $("accessCode").value="";
  }catch(error){
   console.error("Login error:",error);
-  $("loginError").textContent=error.message||"Unable to unlock the application.";
+  $("loginError").textContent=
+   error.message==="Invalid login credentials"
+    ?"Incorrect access code. Please try again."
+    :(error.message||"Unable to unlock the application.");
  }finally{
   button.disabled=false;
   button.textContent="Unlock Kiosk Tracker";
@@ -1334,7 +1326,7 @@ async function renderSettings(){
  <div style="height:16px"></div>
  <div class="card">
  <h3 class="section-title">Staff account management</h3>
- <p class="muted">This deployment currently uses owner-only access through the XEE7 verification process. Do not share the owner access code with staff.</p>
+ <p class="muted">This deployment currently uses owner-only access through Supabase Auth. Do not share the owner access code with staff.</p>
  </div>`;
 }
 
@@ -1372,7 +1364,7 @@ async function saveSettings(){
 
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
  window.addEventListener("load",()=>{
-  navigator.serviceWorker.register("/sw.js").catch(error=>{
+  navigator.serviceWorker.register("./sw.js").catch(error=>{
    console.error("Service worker registration failed",error);
   });
  });
