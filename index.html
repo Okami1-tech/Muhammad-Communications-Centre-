@@ -1,989 +1,1363 @@
 
--- ============================================================
--- KIOSK TRACKER
--- Initial database, security, storage and audit setup
--- ============================================================
-
-create extension if not exists pgcrypto;
-
--- ------------------------------------------------------------
--- 1. STAFF PROFILES
--- ------------------------------------------------------------
-
-create table if not exists public.profiles (
-  id uuid primary key references auth.users(id) on delete cascade,
-  full_name text not null default 'Staff',
-  role text not null default 'staff'
-    check (role in ('owner', 'staff')),
-  active boolean not null default true,
-  created_at timestamptz not null default now()
-);
-
-create or replace function public.create_user_profile()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  insert into public.profiles (id, full_name, role)
-  values (
-    new.id,
-    coalesce(
-      new.raw_user_meta_data ->> 'full_name',
-      new.raw_user_meta_data ->> 'name',
-      'Staff'
-    ),
-    'staff'
-  )
-  on conflict (id) do nothing;
-
-  return new;
-end;
-$$;
-
-drop trigger if exists on_auth_user_created on auth.users;
-
-create trigger on_auth_user_created
-after insert on auth.users
-for each row execute function public.create_user_profile();
-
--- Security helper functions
-
-create or replace function public.is_owner()
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select exists (
-    select 1
-    from public.profiles
-    where id = (select auth.uid())
-      and role = 'owner'
-      and active = true
-  );
-$$;
-
-create or replace function public.is_staff()
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select exists (
-    select 1
-    from public.profiles
-    where id = (select auth.uid())
-      and active = true
-  );
-$$;
-
--- ------------------------------------------------------------
--- 2. CHARGING SLOTS
--- ------------------------------------------------------------
-
-create table if not exists public.charging_slots (
-  id integer primary key check (id between 1 and 70),
-  slot_number text generated always as (
-    lpad(id::text, 3, '0')
-  ) stored,
-  active boolean not null default true,
-  created_at timestamptz not null default now()
-);
-
-insert into public.charging_slots (id)
-select generate_series(1, 70)
-on conflict (id) do nothing;
-
--- ------------------------------------------------------------
--- 3. CHARGING TRANSACTIONS
--- ------------------------------------------------------------
-
-create table if not exists public.charging_transactions (
-  id uuid primary key default gen_random_uuid(),
-
-  slot_id integer not null
-    references public.charging_slots(id),
-
-  category text not null
-    check (category in ('phone', 'power_bank', 'battery', 'other')),
-
-  description text,
-  customer_reference text,
-
-  charging_fee numeric(12,2) not null default 0
-    check (charging_fee >= 0),
-
-  payment_status text not null default 'unpaid'
-    check (payment_status in ('paid', 'unpaid', 'part_paid')),
-
-  payment_method text
-    check (
-      payment_method is null
-      or payment_method in ('cash', 'transfer', 'mixed', 'other')
-    ),
-
-  amount_paid numeric(12,2) not null default 0
-    check (amount_paid >= 0),
-
-  status text not null default 'on_board'
-    check (status in ('on_board', 'returned', 'cancelled')),
-
-  dropoff_at timestamptz not null default now(),
-  pickup_at timestamptz,
-
-  notes text,
-
-  created_by uuid references public.profiles(id),
-  collected_by uuid references public.profiles(id),
-
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-
-  check (
-    (status = 'returned' and pickup_at is not null)
-    or status <> 'returned'
-  )
-);
-
-create index if not exists charging_transactions_slot_idx
-on public.charging_transactions(slot_id);
-
-create index if not exists charging_transactions_status_idx
-on public.charging_transactions(status);
-
-create index if not exists charging_transactions_date_idx
-on public.charging_transactions(dropoff_at);
-
-create index if not exists charging_transactions_payment_idx
-on public.charging_transactions(payment_status);
-
--- ------------------------------------------------------------
--- 4. CHARGING PHOTOGRAPHS
--- ------------------------------------------------------------
-
-create table if not exists public.charging_photos (
-  id uuid primary key default gen_random_uuid(),
-
-  transaction_id uuid not null
-    references public.charging_transactions(id),
-
-  photo_type text not null
-    check (photo_type in ('dropoff', 'pickup')),
-
-  storage_path text not null,
-  captured_at timestamptz not null default now(),
-
-  uploaded_by uuid references public.profiles(id),
-  created_at timestamptz not null default now(),
-
-  unique (transaction_id, photo_type)
-);
-
-create index if not exists charging_photos_transaction_idx
-on public.charging_photos(transaction_id);
-
--- ------------------------------------------------------------
--- 5. PRODUCTS AND INVENTORY
--- ------------------------------------------------------------
-
-create table if not exists public.products (
-  id uuid primary key default gen_random_uuid(),
-
-  name text not null,
-  category text,
-  sku text unique,
-
-  purchase_price numeric(12,2) not null default 0
-    check (purchase_price >= 0),
-
-  selling_price numeric(12,2) not null default 0
-    check (selling_price >= 0),
-
-  stock_quantity integer not null default 0
-    check (stock_quantity >= 0),
-
-  low_stock_alert integer not null default 5
-    check (low_stock_alert >= 0),
-
-  active boolean not null default true,
-
-  created_by uuid references public.profiles(id),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create index if not exists products_name_idx
-on public.products(name);
-
-create table if not exists public.inventory_adjustments (
-  id uuid primary key default gen_random_uuid(),
-
-  product_id uuid not null references public.products(id),
-
-  adjustment_type text not null
-    check (adjustment_type in ('stock_in', 'correction', 'damage', 'return')),
-
-  quantity integer not null check (quantity > 0),
-
-  unit_cost numeric(12,2) not null default 0
-    check (unit_cost >= 0),
-
-  reason text,
-
-  created_by uuid references public.profiles(id),
-  created_at timestamptz not null default now()
-);
-
--- ------------------------------------------------------------
--- 6. PRODUCT SALES
--- ------------------------------------------------------------
-
-create table if not exists public.product_sales (
-  id uuid primary key default gen_random_uuid(),
-
-  sale_reference text unique,
-
-  subtotal numeric(12,2) not null default 0,
-  discount numeric(12,2) not null default 0
-    check (discount >= 0),
-
-  total numeric(12,2) not null default 0,
-
-  payment_status text not null default 'paid'
-    check (payment_status in ('paid', 'unpaid', 'part_paid')),
-
-  payment_method text
-    check (
-      payment_method is null
-      or payment_method in ('cash', 'transfer', 'mixed', 'other')
-    ),
-
-  amount_paid numeric(12,2) not null default 0
-    check (amount_paid >= 0),
-
-  notes text,
-
-  sold_by uuid references public.profiles(id),
-  created_at timestamptz not null default now()
-);
-
-create table if not exists public.product_sale_items (
-  id uuid primary key default gen_random_uuid(),
-
-  sale_id uuid not null
-    references public.product_sales(id),
-
-  product_id uuid not null
-    references public.products(id),
-
-  quantity integer not null check (quantity > 0),
-
-  unit_selling_price numeric(12,2) not null
-    check (unit_selling_price >= 0),
-
-  unit_cost_price numeric(12,2) not null
-    check (unit_cost_price >= 0),
-
-  line_total numeric(12,2)
-    generated always as (quantity * unit_selling_price) stored,
-
-  line_cost numeric(12,2)
-    generated always as (quantity * unit_cost_price) stored,
-
-  created_at timestamptz not null default now()
-);
-
-create index if not exists product_sales_date_idx
-on public.product_sales(created_at);
-
-create index if not exists product_sale_items_sale_idx
-on public.product_sale_items(sale_id);
-
--- Deduct stock and update the sale total when a sale item is added.
-
-create or replace function public.process_product_sale_item()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  update public.products
-  set stock_quantity = stock_quantity - new.quantity,
-      updated_at = now()
-  where id = new.product_id
-    and stock_quantity >= new.quantity
-    and active = true;
-
-  if not found then
-    raise exception 'Insufficient stock or inactive product';
-  end if;
-
-  update public.product_sales
-  set subtotal = (
-        select coalesce(sum(line_total), 0)
-        from public.product_sale_items
-        where sale_id = new.sale_id
-      ) + new.line_total,
-      total = greatest(
-        0,
-        (
-          select coalesce(sum(line_total), 0)
-          from public.product_sale_items
-          where sale_id = new.sale_id
-        ) + new.line_total - discount
-      )
-  where id = new.sale_id;
-
-  return new;
-end;
-$$;
-
-drop trigger if exists on_product_sale_item_insert
-on public.product_sale_items;
-
-create trigger on_product_sale_item_insert
-after insert on public.product_sale_items
-for each row execute function public.process_product_sale_item();
-
--- ------------------------------------------------------------
--- 7. POS TRANSACTIONS
--- ------------------------------------------------------------
-
-create table if not exists public.pos_transactions (
-  id uuid primary key default gen_random_uuid(),
-
-  transaction_type text not null
-    check (transaction_type in ('withdrawal', 'deposit')),
-
-  transaction_reference text,
-
-  transaction_amount numeric(12,2) not null
-    check (transaction_amount > 0),
-
-  customer_charge numeric(12,2) not null default 0
-    check (customer_charge >= 0),
-
-  provider_commission numeric(12,2) not null default 0
-    check (provider_commission >= 0),
-
-  provider_fee numeric(12,2) not null default 0
-    check (provider_fee >= 0),
-
-  settlement_method text not null
-    check (settlement_method in ('cash', 'transfer', 'mixed', 'other')),
-
-  status text not null default 'completed'
-    check (status in ('pending', 'completed', 'failed', 'reversed')),
-
-  notes text,
-
-  recorded_by uuid references public.profiles(id),
-  created_at timestamptz not null default now()
-);
-
-create index if not exists pos_transactions_date_idx
-on public.pos_transactions(created_at);
-
-create index if not exists pos_transactions_type_idx
-on public.pos_transactions(transaction_type);
-
--- ------------------------------------------------------------
--- 8. EXPENSES
--- ------------------------------------------------------------
-
-create table if not exists public.expenses (
-  id uuid primary key default gen_random_uuid(),
-
-  category text not null
-    check (
-      category in (
-        'fuel',
-        'electricity',
-        'repairs',
-        'salary',
-        'transport',
-        'stock_purchase',
-        'rent',
-        'data',
-        'other'
-      )
-    ),
-
-  description text not null,
-
-  amount numeric(12,2) not null
-    check (amount > 0),
-
-  payment_method text
-    check (
-      payment_method is null
-      or payment_method in ('cash', 'transfer', 'other')
-    ),
-
-  expense_date date not null default current_date,
-
-  recorded_by uuid references public.profiles(id),
-  created_at timestamptz not null default now()
-);
-
-create index if not exists expenses_date_idx
-on public.expenses(expense_date);
-
--- ------------------------------------------------------------
--- 9. PAYMENTS
--- ------------------------------------------------------------
-
-create table if not exists public.payments (
-  id uuid primary key default gen_random_uuid(),
-
-  reference_type text not null
-    check (
-      reference_type in (
-        'charging',
-        'product_sale',
-        'pos',
-        'other'
-      )
-    ),
-
-  reference_id uuid,
-
-  amount numeric(12,2) not null check (amount > 0),
-
-  payment_method text not null
-    check (payment_method in ('cash', 'transfer', 'other')),
-
-  payment_reference text,
-  notes text,
-
-  received_by uuid references public.profiles(id),
-  created_at timestamptz not null default now()
-);
-
-create index if not exists payments_date_idx
-on public.payments(created_at);
-
-create index if not exists payments_reference_idx
-on public.payments(reference_type, reference_id);
-
--- ------------------------------------------------------------
--- 10. DAILY CLOSING RECORDS
--- ------------------------------------------------------------
-
-create table if not exists public.daily_closings (
-  id uuid primary key default gen_random_uuid(),
-
-  business_date date not null unique,
-
-  charging_income numeric(12,2) not null default 0,
-  product_sales numeric(12,2) not null default 0,
-  product_cost numeric(12,2) not null default 0,
-  pos_income numeric(12,2) not null default 0,
-  expenses_total numeric(12,2) not null default 0,
-
-  cash_collected numeric(12,2) not null default 0,
-  transfer_collected numeric(12,2) not null default 0,
-  unpaid_total numeric(12,2) not null default 0,
-
-  notes text,
-
-  closed_by uuid references public.profiles(id),
-  closed_at timestamptz not null default now()
-);
-
--- ------------------------------------------------------------
--- 11. BUSINESS SETTINGS
--- ------------------------------------------------------------
-
-create table if not exists public.business_settings (
-  id integer primary key default 1 check (id = 1),
-
-  business_name text not null default 'Kiosk Tracker',
-  currency text not null default 'NGN',
-
-  daily_closing_time time not null default '20:30',
-
-  phone_charging_price numeric(12,2) not null default 0,
-  power_bank_charging_price numeric(12,2) not null default 0,
-  battery_charging_price numeric(12,2) not null default 0,
-
-  updated_by uuid references public.profiles(id),
-  updated_at timestamptz not null default now()
-);
-
-insert into public.business_settings (id)
-values (1)
-on conflict (id) do nothing;
-
--- ------------------------------------------------------------
--- 12. AUDIT LOG
--- ------------------------------------------------------------
-
-create table if not exists public.audit_logs (
-  id uuid primary key default gen_random_uuid(),
-
-  table_name text not null,
-  record_id text not null,
-
-  action text not null
-    check (action in ('INSERT', 'UPDATE')),
-
-  old_data jsonb,
-  new_data jsonb,
-
-  performed_by uuid,
-  performed_at timestamptz not null default now()
-);
-
-create index if not exists audit_logs_date_idx
-on public.audit_logs(performed_at);
-
-create or replace function public.record_audit_log()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  old_record jsonb;
-  new_record jsonb;
-  record_identifier text;
-begin
-  if tg_op = 'UPDATE' then
-    old_record := to_jsonb(old);
-    new_record := to_jsonb(new);
-    record_identifier := new_record ->> 'id';
-  else
-    new_record := to_jsonb(new);
-    record_identifier := new_record ->> 'id';
-  end if;
-
-  insert into public.audit_logs (
-    table_name,
-    record_id,
-    action,
-    old_data,
-    new_data,
-    performed_by
-  )
-  values (
-    tg_table_name,
-    coalesce(record_identifier, 'unknown'),
-    tg_op,
-    old_record,
-    new_record,
-    auth.uid()
-  );
-
-  return new;
-end;
-$$;
-
-drop trigger if exists audit_charging_transactions
-on public.charging_transactions;
-
-create trigger audit_charging_transactions
-after insert or update on public.charging_transactions
-for each row execute function public.record_audit_log();
-
-drop trigger if exists audit_products
-on public.products;
-
-create trigger audit_products
-after insert or update on public.products
-for each row execute function public.record_audit_log();
-
-drop trigger if exists audit_pos_transactions
-on public.pos_transactions;
-
-create trigger audit_pos_transactions
-after insert on public.pos_transactions
-for each row execute function public.record_audit_log();
-
-drop trigger if exists audit_expenses
-on public.expenses;
-
-create trigger audit_expenses
-after insert on public.expenses
-for each row execute function public.record_audit_log();
-
--- ------------------------------------------------------------
--- 13. UPDATED AT TRIGGER
--- ------------------------------------------------------------
-
-create or replace function public.set_updated_at()
-returns trigger
-language plpgsql
-set search_path = ''
-as $$
-begin
-  new.updated_at = now();
-  return new;
-end;
-$$;
-
-drop trigger if exists set_products_updated_at
-on public.products;
-
-create trigger set_products_updated_at
-before update on public.products
-for each row execute function public.set_updated_at();
-
-drop trigger if exists set_charging_updated_at
-on public.charging_transactions;
-
-create trigger set_charging_updated_at
-before update on public.charging_transactions
-for each row execute function public.set_updated_at();
-
--- ------------------------------------------------------------
--- 14. ENABLE ROW LEVEL SECURITY
--- ------------------------------------------------------------
-
-alter table public.profiles enable row level security;
-alter table public.charging_slots enable row level security;
-alter table public.charging_transactions enable row level security;
-alter table public.charging_photos enable row level security;
-alter table public.products enable row level security;
-alter table public.inventory_adjustments enable row level security;
-alter table public.product_sales enable row level security;
-alter table public.product_sale_items enable row level security;
-alter table public.pos_transactions enable row level security;
-alter table public.expenses enable row level security;
-alter table public.payments enable row level security;
-alter table public.daily_closings enable row level security;
-alter table public.business_settings enable row level security;
-alter table public.audit_logs enable row level security;
-
--- Profiles: users can read their own profile; owner can read all.
-
-drop policy if exists profiles_read on public.profiles;
-
-create policy profiles_read
-on public.profiles
-for select to authenticated
-using (id = (select auth.uid()) or (select public.is_owner()));
-
--- Staff can read the operational data.
-
-drop policy if exists slots_read on public.charging_slots;
-
-create policy slots_read
-on public.charging_slots
-for select to authenticated
-using ((select public.is_staff()));
-
--- Staff can view and create charging records.
--- Staff can update charging records for pickup processing.
--- There are deliberately no DELETE policies.
-
-drop policy if exists charging_read on public.charging_transactions;
-create policy charging_read
-on public.charging_transactions
-for select to authenticated
-using ((select public.is_staff()));
-
-drop policy if exists charging_insert on public.charging_transactions;
-create policy charging_insert
-on public.charging_transactions
-for insert to authenticated
-with check (
-  (select public.is_staff())
-  and created_by = (select auth.uid())
-);
-
-drop policy if exists charging_update on public.charging_transactions;
-create policy charging_update
-on public.charging_transactions
-for update to authenticated
-using ((select public.is_staff()))
-with check ((select public.is_staff()));
-
--- Charging photographs
-
-drop policy if exists charging_photos_read on public.charging_photos;
-create policy charging_photos_read
-on public.charging_photos
-for select to authenticated
-using ((select public.is_staff()));
-
-drop policy if exists charging_photos_insert on public.charging_photos;
-create policy charging_photos_insert
-on public.charging_photos
-for insert to authenticated
-with check (
-  (select public.is_staff())
-  and uploaded_by = (select auth.uid())
-);
-
--- Products: staff can read; owner manages product catalogue.
-
-drop policy if exists products_read on public.products;
-create policy products_read
-on public.products
-for select to authenticated
-using ((select public.is_staff()));
-
-drop policy if exists products_owner_insert on public.products;
-create policy products_owner_insert
-on public.products
-for insert to authenticated
-with check ((select public.is_owner()));
-
-drop policy if exists products_owner_update on public.products;
-create policy products_owner_update
-on public.products
-for update to authenticated
-using ((select public.is_owner()))
-with check ((select public.is_owner()));
-
--- Inventory adjustments
-
-drop policy if exists inventory_read on public.inventory_adjustments;
-create policy inventory_read
-on public.inventory_adjustments
-for select to authenticated
-using ((select public.is_staff()));
-
-drop policy if exists inventory_insert on public.inventory_adjustments;
-create policy inventory_insert
-on public.inventory_adjustments
-for insert to authenticated
-with check (
-  (select public.is_owner())
-  and created_by = (select auth.uid())
-);
-
--- Product sales
-
-drop policy if exists product_sales_read on public.product_sales;
-create policy product_sales_read
-on public.product_sales
-for select to authenticated
-using ((select public.is_staff()));
-
-drop policy if exists product_sales_insert on public.product_sales;
-create policy product_sales_insert
-on public.product_sales
-for insert to authenticated
-with check (
-  (select public.is_staff())
-  and sold_by = (select auth.uid())
-);
-
-drop policy if exists sale_items_read on public.product_sale_items;
-create policy sale_items_read
-on public.product_sale_items
-for select to authenticated
-using ((select public.is_staff()));
-
-drop policy if exists sale_items_insert on public.product_sale_items;
-create policy sale_items_insert
-on public.product_sale_items
-for insert to authenticated
-with check ((select public.is_staff()));
-
--- POS
-
-drop policy if exists pos_read on public.pos_transactions;
-create policy pos_read
-on public.pos_transactions
-for select to authenticated
-using ((select public.is_staff()));
-
-drop policy if exists pos_insert on public.pos_transactions;
-create policy pos_insert
-on public.pos_transactions
-for insert to authenticated
-with check (
-  (select public.is_staff())
-  and recorded_by = (select auth.uid())
-);
-
--- Expenses
-
-drop policy if exists expenses_read on public.expenses;
-create policy expenses_read
-on public.expenses
-for select to authenticated
-using ((select public.is_staff()));
-
-drop policy if exists expenses_insert on public.expenses;
-create policy expenses_insert
-on public.expenses
-for insert to authenticated
-with check (
-  (select public.is_staff())
-  and recorded_by = (select auth.uid())
-);
-
--- Payments
-
-drop policy if exists payments_read on public.payments;
-create policy payments_read
-on public.payments
-for select to authenticated
-using ((select public.is_staff()));
-
-drop policy if exists payments_insert on public.payments;
-create policy payments_insert
-on public.payments
-for insert to authenticated
-with check (
-  (select public.is_staff())
-  and received_by = (select auth.uid())
-);
-
--- Daily closings: all staff can read; owner closes the day.
-
-drop policy if exists closings_read on public.daily_closings;
-create policy closings_read
-on public.daily_closings
-for select to authenticated
-using ((select public.is_staff()));
-
-drop policy if exists closings_insert on public.daily_closings;
-create policy closings_insert
-on public.daily_closings
-for insert to authenticated
-with check (
-  (select public.is_owner())
-  and closed_by = (select auth.uid())
-);
-
--- Settings: owner only.
-
-drop policy if exists settings_owner_read on public.business_settings;
-create policy settings_owner_read
-on public.business_settings
-for select to authenticated
-using ((select public.is_owner()));
-
-drop policy if exists settings_owner_update on public.business_settings;
-create policy settings_owner_update
-on public.business_settings
-for update to authenticated
-using ((select public.is_owner()))
-with check ((select public.is_owner()));
-
--- Audit logs: owner can inspect; no normal inserts/updates/deletes.
-
-drop policy if exists audit_owner_read on public.audit_logs;
-create policy audit_owner_read
-on public.audit_logs
-for select to authenticated
-using ((select public.is_owner()));
-
--- ------------------------------------------------------------
--- 15. PRIVATE STORAGE BUCKETS
--- ------------------------------------------------------------
-
-insert into storage.buckets (
-  id,
-  name,
-  public,
-  file_size_limit,
-  allowed_mime_types
-)
-values
-(
-  'charging-photos',
-  'charging-photos',
-  false,
-  10485760,
-  array['image/jpeg', 'image/png', 'image/webp']
-),
-(
-  'product-photos',
-  'product-photos',
-  false,
-  10485760,
-  array['image/jpeg', 'image/png', 'image/webp']
-)
-on conflict (id) do update
-set public = false,
-    file_size_limit = excluded.file_size_limit,
-    allowed_mime_types = excluded.allowed_mime_types;
-
--- Authenticated staff can view private images.
-
-drop policy if exists charging_storage_read
-on storage.objects;
-
-create policy charging_storage_read
-on storage.objects
-for select to authenticated
-using (
-  bucket_id = 'charging-photos'
-  and (select public.is_staff())
-);
-
-drop policy if exists charging_storage_insert
-on storage.objects;
-
-create policy charging_storage_insert
-on storage.objects
-for insert to authenticated
-with check (
-  bucket_id = 'charging-photos'
-  and (select public.is_staff())
-);
-
-drop policy if exists product_storage_read
-on storage.objects;
-
-create policy product_storage_read
-on storage.objects
-for select to authenticated
-using (
-  bucket_id = 'product-photos'
-  and (select public.is_staff())
-);
-
-drop policy if exists product_storage_insert
-on storage.objects;
-
-create policy product_storage_insert
-on storage.objects
-for insert to authenticated
-with check (
-  bucket_id = 'product-photos'
-  and (select public.is_staff())
-);
-
--- No normal storage UPDATE or DELETE policies.
-
--- ------------------------------------------------------------
--- 16. GRANT TABLE ACCESS TO AUTHENTICATED USERS
--- RLS policies above decide what they can actually do.
--- ------------------------------------------------------------
-
-grant usage on schema public to authenticated;
-
-grant select, insert, update
-on public.profiles,
-   public.charging_slots,
-   public.charging_transactions,
-   public.charging_photos,
-   public.products,
-   public.inventory_adjustments,
-   public.product_sales,
-   public.product_sale_items,
-   public.pos_transactions,
-   public.expenses,
-   public.payments,
-   public.daily_closings,
-   public.business_settings,
-   public.audit_logs
-to authenticated;
-
--- Deliberately do not grant DELETE.
-
--- ------------------------------------------------------------
--- END OF INITIAL SETUP
--- ------------------------------------------------------------
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#17231f">
+<meta name="description" content="Kiosk Tracker Business Management System">
+<title>Kiosk Tracker</title>
+
+<link rel="icon" href="/Mcc.jpg">
+<link rel="apple-touch-icon" href="/Mcc.jpg">
+<link rel="manifest" href="/manifest.webmanifest">
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/config.js"></script>
+
+<style>
+:root {
+  --bg:#f4f6f5;
+  --surface:#ffffff;
+  --surface2:#f8faf9;
+  --ink:#202b27;
+  --muted:#78847e;
+  --line:#e5eae7;
+  --green:#176b4a;
+  --green2:#e8f4ed;
+  --red:#bd4545;
+  --redbg:#fff0ef;
+  --amber:#a36b16;
+  --amberbg:#fff6e5;
+  --radius:14px;
+  --shadow:0 3px 15px rgba(20,40,30,.045);
+}
+*{box-sizing:border-box}
+body{
+  margin:0;background:var(--bg);color:var(--ink);
+  font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  font-size:14px;line-height:1.5;
+}
+button,input,select,textarea{font:inherit}
+button{cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+.hidden{display:none!important}
+.app{min-height:100vh}
+.topbar{
+  height:66px;background:#17231f;color:white;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 24px;position:sticky;top:0;z-index:20;
+}
+.brand{display:flex;align-items:center;gap:11px;font-weight:750;font-size:17px}
+.brand img{width:36px;height:36px;object-fit:cover;border-radius:9px;background:#fff}
+.top-right{display:flex;align-items:center;gap:12px}
+.user-pill{font-size:12px;color:#d6e4dc}
+.layout{display:flex;max-width:1600px;margin:auto;min-height:calc(100vh - 66px)}
+.sidebar{
+  width:230px;flex-shrink:0;padding:22px 14px;
+  border-right:1px solid var(--line);background:#fff;
+}
+.nav-label{
+  font-size:10px;text-transform:uppercase;letter-spacing:1.2px;
+  color:#9aa49e;font-weight:750;padding:12px 12px 7px;
+}
+.nav-btn{
+  display:flex;align-items:center;gap:11px;width:100%;
+  border:0;background:transparent;text-align:left;
+  padding:11px 12px;border-radius:9px;color:#63716a;
+  margin:2px 0;font-weight:600;font-size:13px;
+}
+.nav-btn:hover,.nav-btn.active{background:var(--green2);color:var(--green)}
+.nav-icon{width:20px;text-align:center;font-size:16px}
+.main{flex:1;min-width:0;padding:27px 30px 60px}
+.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:15px;margin-bottom:23px}
+.page-head h1{font-size:23px;margin:0 0 4px;font-weight:750;letter-spacing:-.5px}
+.page-head p{margin:0;color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.card{
+  background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--radius);padding:18px;box-shadow:var(--shadow);
+  min-width:0;
+}
+.stat-label{font-size:12px;color:var(--muted);font-weight:600}
+.stat-value{font-size:25px;font-weight:780;margin-top:7px;letter-spacing:-.6px}
+.stat-foot{font-size:11px;color:var(--muted);margin-top:4px}
+.section-title{font-size:15px;font-weight:750;margin:0 0 14px}
+.toolbar{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-bottom:15px}
+.btn{
+  border:1px solid var(--line);background:white;color:var(--ink);
+  padding:9px 13px;border-radius:9px;font-weight:650;font-size:12px;
+}
+.btn:hover{background:#f5f8f6}
+.btn.primary{background:var(--green);color:white;border-color:var(--green)}
+.btn.primary:hover{background:#10583c}
+.btn.danger{background:var(--redbg);color:var(--red);border-color:#f5d7d5}
+.btn.small{padding:6px 9px;font-size:11px}
+.btn.dark{background:#25332d;color:#fff;border-color:#25332d}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field label{font-size:12px;font-weight:700;color:#59675f}
+.field input,.field select,.field textarea,
+.search-input{
+  width:100%;border:1px solid #dfe6e1;border-radius:9px;
+  background:white;padding:10px 11px;outline:none;color:var(--ink);
+}
+.field input:focus,.field select:focus,.field textarea:focus,.search-input:focus{
+  border-color:#4a9974;box-shadow:0 0 0 3px #e5f2e9;
+}
+.field textarea{min-height:75px;resize:vertical}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.full{grid-column:1/-1}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:11px;background:white}
+table{width:100%;border-collapse:collapse;min-width:600px}
+th{text-align:left;background:#f8faf9;color:#77837c;font-size:10px;text-transform:uppercase;letter-spacing:.6px;padding:12px}
+td{padding:12px;border-top:1px solid var(--line);font-size:12px}
+.badge{
+ display:inline-flex;padding:4px 8px;border-radius:30px;
+ font-size:10px;font-weight:750;background:#edf1ee;color:#68746d;
+}
+.badge.green{background:#e5f4eb;color:#176b4a}
+.badge.red{background:#fff0ef;color:#b34444}
+.badge.amber{background:#fff4df;color:#986511}
+.slot-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:9px}
+.slot{
+ min-height:83px;border:1px solid var(--line);border-radius:11px;
+ background:#fff;padding:10px 5px;text-align:center;
+ display:flex;flex-direction:column;justify-content:center;gap:4px;
+}
+.slot strong{font-size:17px}
+.slot small{font-size:10px;color:var(--muted)}
+.slot.occupied{background:#e7f4eb;border-color:#b9dcc5;color:#176b4a}
+.slot.overdue{background:#fff0ef;border-color:#efc4c0;color:#b34444}
+.slot.returned{background:#f1f2f2;border-color:#dce1de;color:#64716a}
+.slot:active{transform:scale(.98)}
+.empty{padding:35px;text-align:center;color:var(--muted)}
+.modal-backdrop{
+ position:fixed;inset:0;background:rgba(14,25,19,.52);
+ display:flex;align-items:center;justify-content:center;padding:16px;z-index:50;
+}
+.modal{
+ width:min(540px,100%);max-height:92vh;overflow:auto;
+ background:white;border-radius:16px;padding:22px;
+ box-shadow:0 20px 70px rgba(0,0,0,.2);
+}
+.modal h2{font-size:18px;margin:0 0 5px}
+.modal-sub{color:var(--muted);font-size:12px;margin-bottom:18px}
+.modal-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px;flex-wrap:wrap}
+.photo-preview{
+ width:100%;max-height:260px;object-fit:contain;
+ background:#f1f3f2;border-radius:10px;margin-top:10px;
+}
+.review-box{background:#f6f8f6;border:1px solid var(--line);border-radius:10px;padding:13px;margin-top:14px}
+.review-row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:12px}
+.toast{
+ position:fixed;bottom:20px;left:50%;transform:translateX(-50%);
+ background:#202b27;color:white;padding:12px 18px;border-radius:10px;
+ z-index:100;box-shadow:var(--shadow);font-size:12px;max-width:90%;
+}
+.mobile-nav{display:none}
+.login-screen{
+ min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;
+ background:#f3f6f4;
+}
+.login-card{
+ width:min(390px,100%);background:white;border:1px solid var(--line);
+ padding:30px;border-radius:17px;box-shadow:var(--shadow);
+}
+.login-logo{width:65px;height:65px;object-fit:cover;border-radius:13px;margin-bottom:16px}
+.login-card h1{font-size:22px;margin:0 0 5px}
+.login-card p{font-size:13px;color:var(--muted);margin:0 0 22px}
+.login-card .field{margin-bottom:13px}
+.muted{color:var(--muted)}
+.amount-positive{color:var(--green);font-weight:750}
+.amount-negative{color:var(--red);font-weight:750}
+.camera-actions{display:flex;gap:8px;margin-top:9px;flex-wrap:wrap}
+.report-total{font-size:21px;font-weight:800}
+.mobile-only{display:none}
+@media(max-width:1050px){
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .slot-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+@media(max-width:700px){
+ .topbar{height:58px;padding:0 14px}
+ .layout{display:block}
+ .sidebar{display:none}
+ .main{padding:20px 14px 90px}
+ .page-head h1{font-size:21px}
+ .grid{gap:9px}
+ .card{padding:14px}
+ .stat-value{font-size:21px}
+ .slot-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+ .slot{min-height:72px}
+ .grid-2{grid-template-columns:1fr}
+ .mobile-nav{
+  display:flex;position:fixed;bottom:0;left:0;right:0;z-index:25;
+  background:white;border-top:1px solid var(--line);
+  justify-content:space-around;padding:7px 2px calc(7px + env(safe-area-inset-bottom));
+ }
+ .mobile-nav button{
+  border:0;background:transparent;color:#718078;
+  display:flex;flex-direction:column;align-items:center;gap:3px;
+  font-size:9px;font-weight:650;min-width:0;
+ }
+ .mobile-nav button.active{color:var(--green)}
+ .mobile-nav span{font-size:18px}
+ .form-grid{grid-template-columns:1fr}
+ .full{grid-column:auto}
+ .user-pill{display:none}
+ .page-head{margin-bottom:17px}
+ .mobile-only{display:block}
+}
+</style>
+</head>
+
+<body>
+<div id="loginScreen" class="login-screen">
+  <div class="login-card">
+    <img src="/Mcc.jpg" class="login-logo" onerror="this.style.display='none'">
+    <h1>Kiosk Tracker</h1>
+    <p>Business management and charging operations</p>
+    <form id="loginForm">
+      <div class="field">
+        <label>Email address</label>
+        <input id="loginEmail" type="email" required autocomplete="username">
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input id="loginPassword" type="password" required autocomplete="current-password">
+      </div>
+      <button class="btn primary" style="width:100%;margin-top:7px" type="submit">Sign in</button>
+    </form>
+    <p id="loginError" style="color:#b34444;margin-top:13px"></p>
+    <div class="muted" style="font-size:11px">Accounts are created and managed through the business owner.</div>
+  </div>
+</div>
+
+<div id="app" class="app hidden">
+  <header class="topbar">
+    <div class="brand">
+      <img src="/Mcc.jpg" onerror="this.style.display='none'">
+      <span>Kiosk Tracker</span>
+    </div>
+    <div class="top-right">
+      <span id="userDisplay" class="user-pill"></span>
+      <button class="btn dark small" id="logoutBtn">Sign out</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="nav-label">Business</div>
+      <button class="nav-btn active" data-page="dashboard"><span class="nav-icon">▦</span>Dashboard</button>
+      <button class="nav-btn" data-page="charging"><span class="nav-icon">▣</span>Charging slots</button>
+      <button class="nav-btn" data-page="history"><span class="nav-icon">◷</span>History</button>
+      <div class="nav-label">Sales & services</div>
+      <button class="nav-btn" data-page="products"><span class="nav-icon">◇</span>Products & stock</button>
+      <button class="nav-btn" data-page="sales"><span class="nav-icon">▤</span>Product sales</button>
+      <button class="nav-btn" data-page="pos"><span class="nav-icon">▧</span>POS transactions</button>
+      <div class="nav-label">Finance</div>
+      <button class="nav-btn" data-page="expenses"><span class="nav-icon">−</span>Expenses</button>
+      <button class="nav-btn" data-page="reports"><span class="nav-icon">▥</span>Financial reports</button>
+      <button class="nav-btn owner-only" data-page="settings"><span class="nav-icon">⚙</span>Settings</button>
+    </aside>
+
+    <main id="main" class="main"></main>
+  </div>
+
+  <nav class="mobile-nav">
+    <button data-page="dashboard" class="active"><span>▦</span>Home</button>
+    <button data-page="charging"><span>▣</span>Charging</button>
+    <button data-page="sales"><span>▤</span>Sales</button>
+    <button data-page="pos"><span>▧</span>POS</button>
+    <button data-page="reports"><span>▥</span>Reports</button>
+  </nav>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toastRoot"></div>
+
+<script>
+"use strict";
+
+let db = null;
+let currentUser = null;
+let profile = null;
+let currentPage = "dashboard";
+let cachedSlots = [];
+let cachedTransactions = [];
+let cachedProducts = [];
+let cachedExpenses = [];
+let cachedPOS = [];
+let selectedPhoto = null;
+let selectedPhotoType = null;
+
+const $ = id => document.getElementById(id);
+const money = value => "₦" + Number(value || 0).toLocaleString("en-NG",{minimumFractionDigits:2,maximumFractionDigits:2});
+const dateText = value => value ? new Date(value).toLocaleString("en-NG") : "—";
+const today = () => new Date().toISOString().slice(0,10);
+
+function toast(message){
+  $("toastRoot").innerHTML = `<div class="toast">${escapeHtml(message)}</div>`;
+  setTimeout(()=>{$("toastRoot").innerHTML="";},3200);
+}
+
+function escapeHtml(value){
+  return String(value ?? "").replace(/[&<>"']/g,c=>({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  })[c]);
+}
+
+function pageHead(title,subtitle,button=""){
+ return `<div class="page-head"><div><h1>${title}</h1><p>${subtitle}</p></div>${button}</div>`;
+}
+
+function stat(label,value,foot=""){
+ return `<div class="card"><div class="stat-label">${label}</div><div class="stat-value">${value}</div><div class="stat-foot">${foot}</div></div>`;
+}
+
+function badge(text,type=""){
+ return `<span class="badge ${type}">${escapeHtml(text)}</span>`;
+}
+
+function modal(title,subtitle,content,actions){
+ $("modalRoot").innerHTML=`
+ <div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal">
+   <h2>${title}</h2><div class="modal-sub">${subtitle}</div>
+   ${content}
+   <div class="modal-actions">${actions}</div>
+  </div>
+ </div>`;
+ $("modalBackdrop").addEventListener("click",e=>{
+   if(e.target.id==="modalBackdrop") closeModal();
+ });
+}
+
+function closeModal(){ $("modalRoot").innerHTML=""; }
+
+function field(label,id,type="text",value="",required=true,placeholder=""){
+ return `<div class="field"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${escapeHtml(value)}" ${required?"required":""} placeholder="${placeholder}"></div>`;
+}
+
+function selectField(label,id,options){
+ return `<div class="field"><label for="${id}">${label}</label><select id="${id}">${options.map(o=>`<option value="${o[0]}">${o[1]}</option>`).join("")}</select></div>`;
+}
+
+function showPage(page){
+ currentPage=page;
+ document.querySelectorAll("[data-page]").forEach(b=>{
+   b.classList.toggle("active",b.dataset.page===page);
+ });
+ renderPage();
+}
+
+document.querySelectorAll("[data-page]").forEach(button=>{
+ button.addEventListener("click",()=>showPage(button.dataset.page));
+});
+
+$("logoutBtn").addEventListener("click",async()=>{
+ await db.auth.signOut();
+ location.reload();
+});
+
+async function initialise(){
+ try{
+   if(!window.KIOSK_CONFIG_PROMISE) throw new Error("Configuration file was not loaded.");
+   const config=await window.KIOSK_CONFIG_PROMISE;
+   db=window.supabase.createClient(
+     config.SUPABASE_URL,
+     config.SUPABASE_ANON_KEY
+   );
+
+   const {data:{session}}=await db.auth.getSession();
+   if(session) await loadUser(session.user);
+
+   db.auth.onAuthStateChange(async(event,session)=>{
+     if(event==="SIGNED_OUT") location.reload();
+     if(event==="SIGNED_IN" && session) await loadUser(session.user);
+   });
+ }catch(error){
+   $("loginError").textContent=error.message;
+   console.error(error);
+ }
+}
+
+$("loginForm").addEventListener("submit",async event=>{
+ event.preventDefault();
+ $("loginError").textContent="Signing in...";
+ try{
+  const {data,error}=await db.auth.signInWithPassword({
+   email:$("loginEmail").value.trim(),
+   password:$("loginPassword").value
+  });
+  if(error) throw error;
+  await loadUser(data.user);
+ }catch(error){
+  $("loginError").textContent=error.message;
+ }
+});
+
+async function loadUser(user){
+ currentUser=user;
+ const {data,error}=await db.from("profiles").select("*").eq("id",user.id).single();
+ if(error) throw error;
+ if(!data.active) throw new Error("This account has been disabled.");
+ profile=data;
+
+ $("loginScreen").classList.add("hidden");
+ $("app").classList.remove("hidden");
+ $("userDisplay").textContent=(profile.full_name||user.email)+" · "+profile.role;
+
+ document.querySelectorAll(".owner-only").forEach(el=>{
+   el.classList.toggle("hidden",profile.role!=="owner");
+ });
+
+ await showPage("dashboard");
+}
+
+async function fetchAll(){
+ const results=await Promise.all([
+  db.from("charging_slots").select("*").order("id"),
+  db.from("charging_transactions").select("*").order("dropoff_at",{ascending:false}).limit(500),
+  db.from("products").select("*").order("name"),
+  db.from("expenses").select("*").order("expense_date",{ascending:false}).limit(500),
+  db.from("pos_transactions").select("*").order("created_at",{ascending:false}).limit(500)
+ ]);
+ for(const r of results) if(r.error) throw r.error;
+ cachedSlots=results[0].data||[];
+ cachedTransactions=results[1].data||[];
+ cachedProducts=results[2].data||[];
+ cachedExpenses=results[3].data||[];
+ cachedPOS=results[4].data||[];
+}
+
+async function renderPage(){
+ const main=$("main");
+ main.innerHTML=`<div class="empty">Loading business records…</div>`;
+ try{
+  await fetchAll();
+  if(currentPage==="dashboard") renderDashboard();
+  else if(currentPage==="charging") renderCharging();
+  else if(currentPage==="history") renderHistory();
+  else if(currentPage==="products") renderProducts();
+  else if(currentPage==="sales") renderSales();
+  else if(currentPage==="pos") renderPOS();
+  else if(currentPage==="expenses") renderExpenses();
+  else if(currentPage==="reports") renderReports();
+  else if(currentPage==="settings") renderSettings();
+ }catch(error){
+  main.innerHTML=`<div class="card"><h3>Unable to load records</h3><p>${escapeHtml(error.message)}</p><button class="btn" onclick="renderPage()">Retry</button></div>`;
+  console.error(error);
+ }
+}
+
+// ------------------------------------------------------------
+// DASHBOARD
+// ------------------------------------------------------------
+
+function renderDashboard(){
+ const day=today();
+ const charges=cachedTransactions.filter(t=>t.dropoff_at.slice(0,10)===day && t.status!=="cancelled");
+ const active=cachedTransactions.filter(t=>t.status==="on_board");
+ const chargeIncome=charges.reduce((s,t)=>s+Number(t.amount_paid||0),0);
+ const unpaid=active.reduce((s,t)=>s+Math.max(0,Number(t.charging_fee)-Number(t.amount_paid||0)),0);
+ const salesToday=window._salesToday||0;
+ const posIncome=cachedPOS.filter(t=>t.created_at.slice(0,10)===day && t.status==="completed")
+  .reduce((s,t)=>s+Number(t.customer_charge||0),0);
+ const expenses=cachedExpenses.filter(e=>e.expense_date===day).reduce((s,e)=>s+Number(e.amount),0);
+ const occupied=active.length;
+
+ $("main").innerHTML=`
+ ${pageHead("Dashboard","Your business overview for "+new Date().toLocaleDateString("en-NG",{dateStyle:"full"}))}
+ <div class="grid">
+ ${stat("Charging slots occupied",occupied+"/70",`${70-occupied} available slots`)}
+ ${stat("Charging payments collected",money(chargeIncome),"Payments recorded today")}
+ ${stat("POS service charges",money(posIncome),"Completed POS transactions")}
+ ${stat("Outstanding charging",money(unpaid),"Outstanding balances on active devices")}
+ </div>
+ <div style="height:17px"></div>
+ <div class="grid-2">
+  <div class="card">
+   <h3 class="section-title">Quick actions</h3>
+   <div class="toolbar">
+    <button class="btn primary" onclick="showPage('charging')">Manage charging</button>
+    <button class="btn" onclick="showPage('sales')">Record a sale</button>
+    <button class="btn" onclick="showPage('pos')">Record POS</button>
+    <button class="btn" onclick="showPage('expenses')">Add expense</button>
+   </div>
+   <p class="muted" style="font-size:12px">Every record must be reviewed before it is saved.</p>
+  </div>
+  <div class="card">
+   <h3 class="section-title">Today's activity</h3>
+   <div class="review-row"><span>Charging transactions</span><strong>${charges.length}</strong></div>
+   <div class="review-row"><span>Devices currently on board</span><strong>${active.length}</strong></div>
+   <div class="review-row"><span>POS transactions</span><strong>${cachedPOS.filter(t=>t.created_at.slice(0,10)===day).length}</strong></div>
+   <div class="review-row"><span>Expenses recorded</span><strong>${cachedExpenses.filter(e=>e.expense_date===day).length}</strong></div>
+   <div class="review-row"><span>Today's expenses</span><strong>${money(expenses)}</strong></div>
+  </div>
+ </div>
+ <div style="height:17px"></div>
+ <div class="card">
+  <h3 class="section-title">Devices awaiting collection</h3>
+  ${active.length?`<div class="table-wrap"><table><thead><tr><th>Slot</th><th>Category</th><th>Fee</th><th>Payment</th><th>Drop-off</th></tr></thead><tbody>
+  ${active.map(t=>`<tr><td>${String(t.slot_id).padStart(3,"0")}</td><td>${escapeHtml(t.category)}</td><td>${money(t.charging_fee)}</td><td>${badge(t.payment_status,t.payment_status==="paid"?"green":"red")}</td><td>${dateText(t.dropoff_at)}</td></tr>`).join("")}
+  </tbody></table></div>`:`<div class="empty">No devices currently on the board.</div>`}
+ </div>`;
+}
+
+// ------------------------------------------------------------
+// CHARGING SLOTS
+// ------------------------------------------------------------
+
+function renderCharging(){
+ const active=cachedTransactions.filter(t=>t.status==="on_board");
+ const latest=cachedTransactions.filter(t=>t.status==="returned" && t.pickup_at?.slice(0,10)===today());
+ const slotButtons=cachedSlots.map(slot=>{
+  const transaction=active.find(t=>t.slot_id===slot.id);
+  const returned=latest.some(t=>t.slot_id===slot.id);
+  const cls=transaction?(transaction.payment_status==="unpaid"?"overdue":"occupied"):(returned?"returned":"");
+  return `<button class="slot ${cls}" onclick="slotAction(${slot.id})">
+   <strong>${slot.slot_number}</strong>
+   <small>${transaction?escapeHtml(transaction.category):returned?"Returned today":"Available"}</small>
+  </button>`;
+ }).join("");
+
+ $("main").innerHTML=`
+ ${pageHead("Charging management","70 numbered charging slots and device records")}
+ <div class="toolbar">
+  ${badge(active.length+" occupied","green")}
+  ${badge((70-active.length)+" available")}
+  ${badge(active.filter(t=>t.payment_status!=="paid").length+" unpaid","red")}
+ </div>
+ <div class="card">
+  <h3 class="section-title">Charging board</h3>
+  <div class="slot-grid">${slotButtons}</div>
+ </div>`;
+}
+
+function slotAction(slotId){
+ const transaction=cachedTransactions.find(t=>t.slot_id===slotId && t.status==="on_board");
+ if(transaction) openPickup(transaction);
+ else openDropoff(slotId);
+}
+
+function openDropoff(slotId){
+ selectedPhoto=null;
+ modal("New device drop-off","Slot "+String(slotId).padStart(3,"0"),`
+ <form id="dropForm">
+  <div class="form-grid">
+   ${selectField("Device category","dropCategory",[
+    ["phone","Phone"],["power_bank","Power bank"],["battery","Battery"],["other","Other"]
+   ])}
+   ${field("Charging fee (₦)","dropFee","number","",true,"0.00")}
+   <div class="field full">
+    <label>Device photograph</label>
+    <input id="dropPhoto" type="file" accept="image/*" capture="environment" required>
+    <div class="camera-actions">
+     <button type="button" class="btn small" onclick="$('dropPhoto').click()">Take / choose photo</button>
+     <button type="button" class="btn small" onclick="retakePhoto('dropPhoto')">Retake photo</button>
+    </div>
+    <img id="dropPreview" class="photo-preview hidden">
+   </div>
+   <div class="field full"><label>Notes (optional)</label><textarea id="dropNotes"></textarea></div>
+  </div>
+ </form>
+ <div class="review-box"><strong>Before saving</strong><p class="muted" style="font-size:11px">Check the slot, photograph, category and charging fee. The photograph can be retaken before confirmation.</p></div>
+ `,`
+ <button class="btn" onclick="closeModal()">Cancel</button>
+ <button class="btn primary" onclick="reviewDropoff(${slotId})">Review details</button>
+ `);
+
+ $("dropPhoto").addEventListener("change",e=>previewFile(e.target.files[0],"dropPreview"));
+}
+
+function retakePhoto(inputId){
+ $(inputId).value="";
+ $(inputId).click();
+}
+
+function previewFile(file,targetId){
+ if(!file)return;
+ const url=URL.createObjectURL(file);
+ $(targetId).src=url;
+ $(targetId).classList.remove("hidden");
+}
+
+async function stampedPhoto(file){
+ if(!file.type.startsWith("image/")) throw new Error("Please select an image.");
+ const image=await createImageBitmap(file);
+ const canvas=document.createElement("canvas");
+ const scale=Math.min(1,1600/image.width);
+ canvas.width=Math.round(image.width*scale);
+ canvas.height=Math.round(image.height*scale);
+ const ctx=canvas.getContext("2d");
+ ctx.drawImage(image,0,0,canvas.width,canvas.height);
+ const stamp=new Date().toLocaleString("en-NG");
+ const height=Math.max(36,canvas.height*.055);
+ ctx.fillStyle="rgba(0,0,0,.68)";
+ ctx.fillRect(0,canvas.height-height,canvas.width,height);
+ ctx.fillStyle="#fff";
+ ctx.font=`bold ${Math.max(15,height*.35)}px sans-serif`;
+ ctx.fillText(stamp+" · Kiosk Tracker",14,canvas.height-height/2+6);
+ return await new Promise((resolve,reject)=>{
+  canvas.toBlob(blob=>blob?resolve(blob):reject(new Error("Photo processing failed.")),"image/jpeg",.88);
+ });
+}
+
+async function uploadPhoto(transactionId,type,file){
+ const blob=await stampedPhoto(file);
+ const path=`${transactionId}/${type}-${Date.now()}.jpg`;
+ const {error}=await db.storage.from("charging-photos").upload(path,blob,{
+  contentType:"image/jpeg",upsert:false
+ });
+ if(error) throw error;
+ const {error:recordError}=await db.from("charging_photos").insert({
+  transaction_id:transactionId,
+  photo_type:type,
+  storage_path:path,
+  captured_at:new Date().toISOString(),
+  uploaded_by:currentUser.id
+ });
+ if(recordError) throw recordError;
+}
+
+function reviewDropoff(slotId){
+ const category=$("dropCategory").value;
+ const fee=Number($("dropFee").value);
+ const file=$("dropPhoto").files[0];
+ if(!file||!Number.isFinite(fee)||fee<0){toast("Add a photograph and valid fee.");return;}
+ selectedPhoto=file;
+ selectedPhotoType="dropoff";
+
+ modal("Confirm device drop-off","Review the information before saving",`
+ <div class="review-box">
+  <div class="review-row"><span>Slot</span><strong>${String(slotId).padStart(3,"0")}</strong></div>
+  <div class="review-row"><span>Category</span><strong>${escapeHtml(category)}</strong></div>
+  <div class="review-row"><span>Charging fee</span><strong>${money(fee)}</strong></div>
+  <div class="review-row"><span>Payment</span><strong>Unpaid until recorded</strong></div>
+  <img class="photo-preview" src="${URL.createObjectURL(file)}">
+ </div>
+ <p class="muted" style="font-size:11px">Confirm only after checking the photograph and details.</p>
+ `,`
+ <button class="btn" onclick="openDropoff(${slotId})">Go back / retake</button>
+ <button class="btn primary" onclick="saveDropoff(${slotId})">Confirm and save</button>
+ `);
+}
+
+async function saveDropoff(slotId){
+ const category=$("dropCategory")?.value;
+ const fee=Number($("dropFee")?.value);
+ const notes=$("dropNotes")?.value||"";
+ const file=selectedPhoto;
+ if(!file){toast("Photograph missing.");return;}
+ const btn=document.querySelector(".modal .btn.primary");
+ if(btn){btn.disabled=true;btn.textContent="Saving…";}
+ try{
+  const {data,error}=await db.from("charging_transactions").insert({
+   slot_id:slotId,category,charging_fee:fee,
+   payment_status:"unpaid",amount_paid:0,
+   status:"on_board",notes,created_by:currentUser.id
+  }).select().single();
+  if(error) throw error;
+  await uploadPhoto(data.id,"dropoff",file);
+  closeModal();
+  toast("Device drop-off saved.");
+  await renderPage();
+ }catch(error){
+  toast("Save failed: "+error.message);
+  console.error(error);
+  if(btn){btn.disabled=false;btn.textContent="Confirm and save";}
+ }
+}
+
+// ------------------------------------------------------------
+// PICKUP
+// ------------------------------------------------------------
+
+async function openPickup(transaction){
+ const {data:photos}=await db.from("charging_photos").select("*")
+  .eq("transaction_id",transaction.id);
+ let photoHtml="";
+ for(const photo of photos||[]){
+  const {data}=await db.storage.from("charging-photos").createSignedUrl(photo.storage_path,300);
+  if(data?.signedUrl) photoHtml+=`<div><small>${escapeHtml(photo.photo_type)} · ${dateText(photo.captured_at)}</small><img class="photo-preview" src="${data.signedUrl}"></div>`;
+ }
+ selectedPhoto=null;
+ modal("Collect device","Slot "+String(transaction.slot_id).padStart(3,"0"),`
+ <div class="review-box">
+  <div class="review-row"><span>Device</span><strong>${escapeHtml(transaction.category)}</strong></div>
+  <div class="review-row"><span>Charging fee</span><strong>${money(transaction.charging_fee)}</strong></div>
+  <div class="review-row"><span>Paid</span><strong>${money(transaction.amount_paid)}</strong></div>
+  <div class="review-row"><span>Outstanding</span><strong>${money(Math.max(0,Number(transaction.charging_fee)-Number(transaction.amount_paid)))}</strong></div>
+ </div>
+ ${photoHtml}
+ <div class="field" style="margin-top:15px">
+  <label>Collection photograph</label>
+  <input id="pickupPhoto" type="file" accept="image/*" capture="environment">
+  <div class="camera-actions"><button class="btn small" onclick="$('pickupPhoto').click()">Take / choose photo</button><button class="btn small" onclick="retakePhoto('pickupPhoto')">Retake</button></div>
+  <img id="pickupPreview" class="photo-preview hidden">
+ </div>
+ `,`
+ <button class="btn" onclick="closeModal()">Cancel</button>
+ <button class="btn primary" onclick="reviewPickup('${transaction.id}')">Review collection</button>
+ `);
+ $("pickupPhoto").addEventListener("change",e=>previewFile(e.target.files[0],"pickupPreview"));
+}
+
+function reviewPickup(id){
+ const transaction=cachedTransactions.find(t=>t.id===id);
+ const file=$("pickupPhoto").files[0];
+ if(!file){toast("Take the collection photograph first.");return;}
+ if(Number(transaction.amount_paid)<Number(transaction.charging_fee)){
+  toast("Collect the outstanding payment before releasing this device.");
+  return;
+ }
+ selectedPhoto=file;
+ modal("Confirm device collection","Review collection details",`
+ <div class="review-box">
+  <div class="review-row"><span>Slot</span><strong>${String(transaction.slot_id).padStart(3,"0")}</strong></div>
+  <div class="review-row"><span>Payment</span><strong>${money(transaction.amount_paid)} · Paid</strong></div>
+  <img class="photo-preview" src="${URL.createObjectURL(file)}">
+ </div>
+ `,`
+ <button class="btn" onclick="openPickup(cachedTransactions.find(t=>t.id==='${id}'))">Go back / retake</button>
+ <button class="btn primary" onclick="savePickup('${id}')">Confirm collection</button>
+ `);
+}
+
+async function savePickup(id){
+ const transaction=cachedTransactions.find(t=>t.id===id);
+ const file=selectedPhoto;
+ if(!file)return;
+ try{
+  const {error}=await db.from("charging_transactions").update({
+   status:"returned",pickup_at:new Date().toISOString(),
+   collected_by:currentUser.id
+  }).eq("id",id).eq("status","on_board");
+  if(error) throw error;
+  await uploadPhoto(id,"pickup",file);
+  closeModal();toast("Collection recorded.");await renderPage();
+ }catch(error){toast("Collection failed: "+error.message);}
+}
+
+// ------------------------------------------------------------
+// PAYMENT RECORDING
+// ------------------------------------------------------------
+
+function recordChargePayment(id){
+ const t=cachedTransactions.find(x=>x.id===id);
+ const balance=Math.max(0,Number(t.charging_fee)-Number(t.amount_paid));
+ modal("Record charging payment","Record the payment received",`
+ <form id="paymentForm">
+  <div class="form-grid">
+   ${field("Outstanding balance (₦)","balance","number",balance,false)}
+   ${field("Amount received (₦)","paymentAmount","number",balance,true)}
+   ${selectField("Payment method","paymentMethod",[["cash","Cash"],["transfer","Transfer"]])}
+   <div class="field full">${field("Payment reference (optional)","paymentRef","text","",false)}</div>
+  </div>
+ </form>
+ <div class="review-box"><strong>Review payment</strong><p class="muted">The amount received must not exceed the outstanding balance.</p></div>
+ `,`
+ <button class="btn" onclick="closeModal()">Cancel</button>
+ <button class="btn primary" onclick="reviewChargePayment('${id}')">Review payment</button>
+ `);
+}
+
+function reviewChargePayment(id){
+ const t=cachedTransactions.find(x=>x.id===id);
+ const amount=Number($("paymentAmount").value);
+ const balance=Number(t.charging_fee)-Number(t.amount_paid);
+ if(!amount||amount<=0||amount>balance){toast("Enter a valid payment amount.");return;}
+ const method=$("paymentMethod").value;
+ modal("Confirm payment","Check the payment before saving",`
+ <div class="review-box">
+  <div class="review-row"><span>Amount</span><strong>${money(amount)}</strong></div>
+  <div class="review-row"><span>Method</span><strong>${method}</strong></div>
+  <div class="review-row"><span>Remaining balance</span><strong>${money(balance-amount)}</strong></div>
+ </div>
+ `,`
+ <button class="btn" onclick="recordChargePayment('${id}')">Go back</button>
+ <button class="btn primary" onclick="saveChargePayment('${id}',${amount},'${method}')">Confirm and save</button>
+ `);
+}
+
+async function saveChargePayment(id,amount,method){
+ const t=cachedTransactions.find(x=>x.id===id);
+ try{
+  const newPaid=Number(t.amount_paid)+amount;
+  const status=newPaid>=Number(t.charging_fee)?"paid":"part_paid";
+  const {error}=await db.from("charging_transactions").update({
+   amount_paid:newPaid,payment_status:status,payment_method:method
+  }).eq("id",id);
+  if(error)throw error;
+  const {error:paymentError}=await db.from("payments").insert({
+   reference_type:"charging",reference_id:id,amount,
+   payment_method:method,received_by:currentUser.id
+  });
+  if(paymentError)throw paymentError;
+  closeModal();toast("Payment recorded.");await renderPage();
+ }catch(error){toast("Payment error: "+error.message);}
+}
+
+// ------------------------------------------------------------
+// HISTORY
+// ------------------------------------------------------------
+
+function renderHistory(){
+ $("main").innerHTML=`
+ ${pageHead("Transaction history","Search and review charging activity")}
+ <div class="toolbar">
+  <input class="search-input" id="historySearch" placeholder="Search slot or category…" style="max-width:260px">
+  <select class="search-input" id="historyStatus" style="max-width:160px">
+   <option value="">All statuses</option><option value="on_board">On board</option><option value="returned">Returned</option><option value="cancelled">Cancelled</option>
+  </select>
+  <select class="search-input" id="historyPayment" style="max-width:150px">
+   <option value="">All payments</option><option value="paid">Paid</option><option value="unpaid">Unpaid</option><option value="part_paid">Part paid</option>
+  </select>
+ </div>
+ <div id="historyTable"></div>`;
+ $("historySearch").addEventListener("input",filterHistory);
+ $("historyStatus").addEventListener("change",filterHistory);
+ $("historyPayment").addEventListener("change",filterHistory);
+ filterHistory();
+}
+
+function filterHistory(){
+ const q=$("historySearch").value.toLowerCase();
+ const status=$("historyStatus").value;
+ const payment=$("historyPayment").value;
+ const list=cachedTransactions.filter(t=>
+  (!q||String(t.slot_id).includes(q)||t.category.includes(q))&&
+  (!status||t.status===status)&&(!payment||t.payment_status===payment)
+ );
+ $("historyTable").innerHTML=list.length?`
+ <div class="table-wrap"><table><thead><tr><th>Slot</th><th>Category</th><th>Fee</th><th>Paid</th><th>Status</th><th>Date</th><th>Action</th></tr></thead><tbody>
+ ${list.map(t=>`<tr>
+ <td>${String(t.slot_id).padStart(3,"0")}</td>
+ <td>${escapeHtml(t.category)}</td><td>${money(t.charging_fee)}</td>
+ <td>${money(t.amount_paid)}</td>
+ <td>${badge(t.status,t.status==="on_board"?"green":"")}</td>
+ <td>${dateText(t.dropoff_at)}</td>
+ <td><button class="btn small" onclick="viewTransaction('${t.id}')">Details</button></td>
+ </tr>`).join("")}
+ </tbody></table></div>`:`<div class="card empty">No matching records.</div>`;
+}
+
+async function viewTransaction(id){
+ const t=cachedTransactions.find(x=>x.id===id);
+ const {data:photos}=await db.from("charging_photos").select("*").eq("transaction_id",id);
+ let imgs="";
+ for(const p of photos||[]){
+  const {data}=await db.storage.from("charging-photos").createSignedUrl(p.storage_path,300);
+  if(data?.signedUrl)imgs+=`<div><p>${escapeHtml(p.photo_type)} · ${dateText(p.captured_at)}</p><img class="photo-preview" src="${data.signedUrl}"></div>`;
+ }
+ modal("Transaction details","Charging record",`
+ <div class="review-box">
+ <div class="review-row"><span>Slot</span><strong>${String(t.slot_id).padStart(3,"0")}</strong></div>
+ <div class="review-row"><span>Category</span><strong>${escapeHtml(t.category)}</strong></div>
+ <div class="review-row"><span>Fee</span><strong>${money(t.charging_fee)}</strong></div>
+ <div class="review-row"><span>Paid</span><strong>${money(t.amount_paid)}</strong></div>
+ <div class="review-row"><span>Payment status</span><strong>${escapeHtml(t.payment_status)}</strong></div>
+ <div class="review-row"><span>Status</span><strong>${escapeHtml(t.status)}</strong></div>
+ <div class="review-row"><span>Drop-off</span><strong>${dateText(t.dropoff_at)}</strong></div>
+ <div class="review-row"><span>Pickup</span><strong>${dateText(t.pickup_at)}</strong></div>
+ </div>${imgs}
+ `,`<button class="btn" onclick="closeModal()">Close</button>
+ ${t.status==="on_board"&&t.payment_status!=="paid"?`<button class="btn primary" onclick="closeModal();recordChargePayment('${id}')">Record payment</button>`:""}
+ `);
+}
+
+// ------------------------------------------------------------
+// PRODUCTS
+// ------------------------------------------------------------
+
+function renderProducts(){
+ $("main").innerHTML=`
+ ${pageHead("Products & stock","Manage accessories and inventory",`<button class="btn primary" onclick="openProductForm()">Add product</button>`)}
+ <div class="grid">
+ ${stat("Products",cachedProducts.filter(p=>p.active).length,"Active products")}
+ ${stat("Units in stock",cachedProducts.reduce((s,p)=>s+Number(p.stock_quantity),0),"Total inventory")}
+ ${stat("Low stock",cachedProducts.filter(p=>p.active&&p.stock_quantity<=p.low_stock_alert).length,"At or below alert level")}
+ ${stat("Product types",new Set(cachedProducts.map(p=>p.category).filter(Boolean)).size,"Recorded categories")}
+ </div>
+ <div style="height:16px"></div>
+ <div class="table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th>Cost</th><th>Price</th><th>Stock</th><th>Stock status</th></tr></thead><tbody>
+ ${cachedProducts.map(p=>`<tr><td><strong>${escapeHtml(p.name)}</strong></td><td>${escapeHtml(p.category||"—")}</td><td>${money(p.purchase_price)}</td><td>${money(p.selling_price)}</td><td>${p.stock_quantity}</td><td>${p.stock_quantity<=p.low_stock_alert?badge("Low stock","red"):badge("In stock","green")}</td></tr>`).join("")||`<tr><td colspan="6" class="empty">No products added yet.</td></tr>`}
+ </tbody></table></div>`;
+}
+
+function openProductForm(){
+ modal("Add product","Review product details before saving",`
+ <form id="productForm">
+ <div class="form-grid">
+ ${field("Product name","productName")}
+ ${field("Category","productCategory","text","Accessories",false)}
+ ${field("SKU (optional)","productSku","text","",false)}
+ ${field("Purchase price (₦)","productCost","number","0")}
+ ${field("Selling price (₦)","productPrice","number","0")}
+ ${field("Opening stock","productStock","number","0")}
+ ${field("Low stock alert","productAlert","number","5")}
+ </div></form>
+ `,`
+ <button class="btn" onclick="closeModal()">Cancel</button>
+ <button class="btn primary" onclick="reviewProduct()">Review product</button>
+ `);
+}
+
+function reviewProduct(){
+ const values={
+  name:$("productName").value.trim(),
+  category:$("productCategory").value.trim(),
+  sku:$("productSku").value.trim()||null,
+  purchase_price:Number($("productCost").value),
+  selling_price:Number($("productPrice").value),
+  stock_quantity:Number($("productStock").value),
+  low_stock_alert:Number($("productAlert").value)
+ };
+ if(!values.name||Object.values(values).some(v=>typeof v==="number"&&(!Number.isFinite(v)||v<0))){toast("Check the product details.");return;}
+ modal("Confirm new product","Review before saving",`
+ <div class="review-box">
+ ${Object.entries(values).map(([k,v])=>`<div class="review-row"><span>${escapeHtml(k.replaceAll("_"," "))}</span><strong>${escapeHtml(v??"—")}</strong></div>`).join("")}
+ </div>`,`
+ <button class="btn" onclick="openProductForm()">Go back</button>
+ <button class="btn primary" onclick="saveProduct()">Confirm and save</button>
+ `);
+ window.pendingProduct=values;
+}
+
+async function saveProduct(){
+ const p=window.pendingProduct;
+ try{
+  const {error}=await db.from("products").insert({...p,created_by:currentUser.id});
+  if(error)throw error;
+  closeModal();toast("Product added.");await renderPage();
+ }catch(error){toast("Product save failed: "+error.message);}
+}
+
+// ------------------------------------------------------------
+// PRODUCT SALES
+// ------------------------------------------------------------
+
+function renderSales(){
+ $("main").innerHTML=`
+ ${pageHead("Product sales","Record sales and calculate product profit",`<button class="btn primary" onclick="openSaleForm()">New sale</button>`)}
+ <div class="card">
+ <h3 class="section-title">Available products</h3>
+ <div class="table-wrap"><table><thead><tr><th>Product</th><th>Price</th><th>Available</th></tr></thead><tbody>
+ ${cachedProducts.filter(p=>p.active).map(p=>`<tr><td>${escapeHtml(p.name)}</td><td>${money(p.selling_price)}</td><td>${p.stock_quantity}</td></tr>`).join("")||`<tr><td colspan="3" class="empty">Add products first.</td></tr>`}
+ </tbody></table></div>
+ </div>
+ <p class="muted" style="font-size:11px;margin-top:12px">Sales deduct stock automatically through the database trigger.</p>`;
+}
+
+function openSaleForm(){
+ const options=cachedProducts.filter(p=>p.active&&p.stock_quantity>0)
+  .map(p=>`<option value="${p.id}">${escapeHtml(p.name)} · ${p.stock_quantity} available · ${money(p.selling_price)}</option>`).join("");
+ if(!options){toast("Add stock before recording sales.");return;}
+ modal("New product sale","Choose a product and quantity",`
+ <form id="saleForm">
+ <div class="form-grid">
+ <div class="field full"><label>Product</label><select id="saleProduct">${options}</select></div>
+ ${field("Quantity","saleQuantity","number","1")}
+ ${field("Discount (₦)","saleDiscount","number","0")}
+ ${selectField("Payment method","saleMethod",[["cash","Cash"],["transfer","Transfer"]])}
+ </div></form>
+ <div id="salePreview" class="review-box">Choose a product and quantity.</div>
+ `,`
+ <button class="btn" onclick="closeModal()">Cancel</button>
+ <button class="btn primary" onclick="reviewSale()">Review sale</button>
+ `);
+ $("saleProduct").addEventListener("change",updateSalePreview);
+ $("saleQuantity").addEventListener("input",updateSalePreview);
+ $("saleDiscount").addEventListener("input",updateSalePreview);
+ updateSalePreview();
+}
+
+function saleValues(){
+ const p=cachedProducts.find(p=>p.id===$("saleProduct").value);
+ const qty=Number($("saleQuantity").value);
+ const discount=Number($("saleDiscount").value);
+ if(!p||!Number.isInteger(qty)||qty<1||qty>p.stock_quantity||discount<0)return null;
+ return {product:p,qty,discount,total:Math.max(0,p.selling_price*qty-discount)};
+}
+
+function updateSalePreview(){
+ const v=saleValues();
+ $("salePreview").innerHTML=v?`
+ <div class="review-row"><span>Subtotal</span><strong>${money(v.product.selling_price*v.qty)}</strong></div>
+ <div class="review-row"><span>Discount</span><strong>${money(v.discount)}</strong></div>
+ <div class="review-row"><span>Total</span><strong>${money(v.total)}</strong></div>
+ <div class="review-row"><span>Estimated gross profit</span><strong>${money((v.product.selling_price-v.product.purchase_price)*v.qty-v.discount)}</strong></div>
+ `:"Please check quantity, product and discount.";
+}
+
+function reviewSale(){
+ const v=saleValues();
+ if(!v){toast("Invalid quantity or discount.");return;}
+ window.pendingSale={...v,method:$("saleMethod").value};
+ modal("Confirm product sale","Review all amounts before saving",`
+ <div class="review-box">
+ <div class="review-row"><span>Product</span><strong>${escapeHtml(v.product.name)}</strong></div>
+ <div class="review-row"><span>Quantity</span><strong>${v.qty}</strong></div>
+ <div class="review-row"><span>Total</span><strong>${money(v.total)}</strong></div>
+ <div class="review-row"><span>Payment</span><strong>${window.pendingSale.method}</strong></div>
+ </div>`,`
+ <button class="btn" onclick="openSaleForm()">Go back</button>
+ <button class="btn primary" onclick="saveSale()">Confirm and save</button>
+ `);
+}
+
+async function saveSale(){
+ const s=window.pendingSale;
+ try{
+  const {data:record,error}=await db.from("product_sales").insert({
+   subtotal:s.product.selling_price*s.qty,
+   discount:s.discount,total:s.total,
+   payment_status:"paid",payment_method:s.method,
+   amount_paid:s.total,sold_by:currentUser.id
+  }).select().single();
+  if(error)throw error;
+
+  const {error:itemError}=await db.from("product_sale_items").insert({
+   sale_id:record.id,product_id:s.product.id,quantity:s.qty,
+   unit_selling_price:s.product.selling_price,
+   unit_cost_price:s.product.purchase_price
+  });
+  if(itemError)throw itemError;
+
+  const {error:payError}=await db.from("payments").insert({
+   reference_type:"product_sale",reference_id:record.id,
+   amount:s.total,payment_method:s.method,received_by:currentUser.id
+  });
+  if(payError)throw payError;
+
+  closeModal();toast("Sale recorded and stock updated.");await renderPage();
+ }catch(error){toast("Sale failed: "+error.message);console.error(error);}
+}
+
+// ------------------------------------------------------------
+// POS
+// ------------------------------------------------------------
+
+function renderPOS(){
+ const day=cachedPOS.filter(p=>p.created_at.slice(0,10)===today()&&p.status==="completed");
+ const fees=day.reduce((s,p)=>s+Number(p.customer_charge),0);
+ $("main").innerHTML=`
+ ${pageHead("POS transactions","Track withdrawals, deposits and service charges",`<button class="btn primary" onclick="openPOSForm()">Record POS</button>`)}
+ <div class="grid">
+ ${stat("Transactions today",day.length,"Completed transactions")}
+ ${stat("Customer charges",money(fees),"Service charges recorded")}
+ ${stat("Withdrawals",day.filter(p=>p.transaction_type==="withdrawal").length,"Today")}
+ ${stat("Deposits",day.filter(p=>p.transaction_type==="deposit").length,"Today")}
+ </div>
+ <div style="height:16px"></div>
+ <div class="table-wrap"><table><thead><tr><th>Type</th><th>Transaction amount</th><th>Customer charge</th><th>Commission</th><th>Method</th><th>Status</th><th>Date</th></tr></thead><tbody>
+ ${cachedPOS.map(p=>`<tr><td>${escapeHtml(p.transaction_type)}</td><td>${money(p.transaction_amount)}</td><td>${money(p.customer_charge)}</td><td>${money(p.provider_commission)}</td><td>${escapeHtml(p.settlement_method)}</td><td>${badge(p.status,p.status==="completed"?"green":"amber")}</td><td>${dateText(p.created_at)}</td></tr>`).join("")||`<tr><td colspan="7" class="empty">No POS transactions yet.</td></tr>`}
+ </tbody></table></div>
+ <p class="muted" style="font-size:11px;margin-top:12px">Transaction principal is not business revenue. Only earned service charges and commissions count as income.</p>`;
+}
+
+function openPOSForm(){
+ modal("New POS transaction","Review the transaction before recording",`
+ <form id="posForm">
+ <div class="form-grid">
+ ${selectField("Transaction type","posType",[["withdrawal","Withdrawal"],["deposit","Deposit"]])}
+ ${field("Transaction amount (₦)","posAmount","number")}
+ ${field("Customer service charge (₦)","posCharge","number","0")}
+ ${field("Provider commission (₦)","posCommission","number","0")}
+ ${field("Provider fee (₦)","posFee","number","0")}
+ ${selectField("Settlement method","posMethod",[["cash","Cash"],["transfer","Transfer"],["mixed","Mixed"]])}
+ <div class="field full"><label>Transaction reference</label><input id="posReference"></div>
+ </div></form>
+ `,`
+ <button class="btn" onclick="closeModal()">Cancel</button>
+ <button class="btn primary" onclick="reviewPOS()">Review transaction</button>
+ `);
+}
+
+function reviewPOS(){
+ const v={
+  type:$("posType").value,amount:Number($("posAmount").value),
+  charge:Number($("posCharge").value),commission:Number($("posCommission").value),
+  fee:Number($("posFee").value),method:$("posMethod").value,
+  reference:$("posReference").value.trim()||null
+ };
+ if(!v.amount||v.amount<=0||[v.charge,v.commission,v.fee].some(x=>!Number.isFinite(x)||x<0)){toast("Check the POS amounts.");return;}
+ window.pendingPOS=v;
+ modal("Confirm POS transaction","Review the transaction details",`
+ <div class="review-box">
+ <div class="review-row"><span>Type</span><strong>${v.type}</strong></div>
+ <div class="review-row"><span>Principal</span><strong>${money(v.amount)}</strong></div>
+ <div class="review-row"><span>Customer charge</span><strong>${money(v.charge)}</strong></div>
+ <div class="review-row"><span>Provider commission</span><strong>${money(v.commission)}</strong></div>
+ <div class="review-row"><span>Provider fee</span><strong>${money(v.fee)}</strong></div>
+ <div class="review-row"><span>Settlement</span><strong>${v.method}</strong></div>
+ </div>`,`
+ <button class="btn" onclick="openPOSForm()">Go back</button>
+ <button class="btn primary" onclick="savePOS()">Confirm and save</button>
+ `);
+}
+
+async function savePOS(){
+ const p=window.pendingPOS;
+ try{
+  const {error}=await db.from("pos_transactions").insert({
+   transaction_type:p.type,transaction_amount:p.amount,
+   customer_charge:p.charge,provider_commission:p.commission,
+   provider_fee:p.fee,settlement_method:p.method,
+   transaction_reference:p.reference,status:"completed",
+   recorded_by:currentUser.id
+  });
+  if(error)throw error;
+  closeModal();toast("POS transaction recorded.");await renderPage();
+ }catch(error){toast("POS save failed: "+error.message);}
+}
+
+// ------------------------------------------------------------
+// EXPENSES
+// ------------------------------------------------------------
+
+function renderExpenses(){
+ const total=cachedExpenses.filter(e=>e.expense_date===today()).reduce((s,e)=>s+Number(e.amount),0);
+ $("main").innerHTML=`
+ ${pageHead("Expenses","Record business running costs",`<button class="btn primary" onclick="openExpenseForm()">Add expense</button>`)}
+ <div class="grid">
+ ${stat("Today's expenses",money(total),"Recorded for today")}
+ ${stat("Expense records",cachedExpenses.length,"Available history")}
+ </div>
+ <div style="height:16px"></div>
+ <div class="table-wrap"><table><thead><tr><th>Category</th><th>Description</th><th>Amount</th><th>Method</th><th>Date</th></tr></thead><tbody>
+ ${cachedExpenses.map(e=>`<tr><td>${escapeHtml(e.category)}</td><td>${escapeHtml(e.description)}</td><td>${money(e.amount)}</td><td>${escapeHtml(e.payment_method||"—")}</td><td>${escapeHtml(e.expense_date)}</td></tr>`).join("")||`<tr><td colspan="5" class="empty">No expenses recorded.</td></tr>`}
+ </tbody></table></div>`;
+}
+
+function openExpenseForm(){
+ modal("Add business expense","Review the expense before saving",`
+ <form id="expenseForm">
+ <div class="form-grid">
+ ${selectField("Category","expenseCategory",[
+ ["fuel","Fuel"],["electricity","Electricity"],["repairs","Repairs"],
+ ["salary","Salary"],["transport","Transport"],["stock_purchase","Stock purchase"],
+ ["rent","Rent"],["data","Data"],["other","Other"]
+ ])}
+ ${field("Amount (₦)","expenseAmount","number")}
+ <div class="field full"><label>Description</label><textarea id="expenseDescription" required></textarea></div>
+ ${selectField("Payment method","expenseMethod",[["cash","Cash"],["transfer","Transfer"],["other","Other"]])}
+ ${field("Expense date","expenseDate","date",today())}
+ </div></form>
+ `,`
+ <button class="btn" onclick="closeModal()">Cancel</button>
+ <button class="btn primary" onclick="reviewExpense()">Review expense</button>
+ `);
+}
+
+function reviewExpense(){
+ const v={
+  category:$("expenseCategory").value,amount:Number($("expenseAmount").value),
+  description:$("expenseDescription").value.trim(),
+  method:$("expenseMethod").value,date:$("expenseDate").value
+ };
+ if(!v.amount||v.amount<=0||!v.description||!v.date){toast("Complete all required expense details.");return;}
+ window.pendingExpense=v;
+ modal("Confirm expense","Check the details before saving",`
+ <div class="review-box">
+ <div class="review-row"><span>Category</span><strong>${v.category}</strong></div>
+ <div class="review-row"><span>Description</span><strong>${escapeHtml(v.description)}</strong></div>
+ <div class="review-row"><span>Amount</span><strong>${money(v.amount)}</strong></div>
+ <div class="review-row"><span>Method</span><strong>${v.method}</strong></div>
+ <div class="review-row"><span>Date</span><strong>${v.date}</strong></div>
+ </div>`,`
+ <button class="btn" onclick="openExpenseForm()">Go back</button>
+ <button class="btn primary" onclick="saveExpense()">Confirm and save</button>
+ `);
+}
+
+async function saveExpense(){
+ const e=window.pendingExpense;
+ try{
+  const {error}=await db.from("expenses").insert({
+   category:e.category,amount:e.amount,description:e.description,
+   payment_method:e.method,expense_date:e.date,recorded_by:currentUser.id
+  });
+  if(error)throw error;
+  closeModal();toast("Expense saved.");await renderPage();
+ }catch(error){toast("Expense save failed: "+error.message);}
+}
+
+// ------------------------------------------------------------
+// FINANCIAL REPORTS
+// ------------------------------------------------------------
+
+function renderReports(){
+ const day=today();
+ const charges=cachedTransactions.filter(t=>t.dropoff_at.slice(0,10)===day&&t.status!=="cancelled");
+ const charging=charges.reduce((s,t)=>s+Number(t.charging_fee),0);
+ const collected=charges.reduce((s,t)=>s+Number(t.amount_paid||0),0);
+ const unpaid=charges.reduce((s,t)=>s+Math.max(0,Number(t.charging_fee)-Number(t.amount_paid||0)),0);
+ const pos=cachedPOS.filter(p=>p.created_at.slice(0,10)===day&&p.status==="completed")
+  .reduce((s,p)=>s+Number(p.customer_charge),0);
+ const expenses=cachedExpenses.filter(e=>e.expense_date===day).reduce((s,e)=>s+Number(e.amount),0);
+ const salesToday=cachedTransactions.filter(t=>t.dropoff_at.slice(0,10)===day).length;
+ $("main").innerHTML=`
+ ${pageHead("Financial reports","Daily business overview and financial breakdown")}
+ <div class="toolbar">
+ <label class="field" style="max-width:190px">Report date<input id="reportDate" type="date" value="${day}"></label>
+ <button class="btn" onclick="renderReports()">Refresh</button>
+ </div>
+ <div class="grid">
+ ${stat("Charging fees",money(charging),"Fees billed today")}
+ ${stat("Charging collected",money(collected),"Payments received")}
+ ${stat("Outstanding",money(unpaid),"Unpaid charging balances")}
+ ${stat("POS charges",money(pos),"Customer POS charges")}
+ </div>
+ <div style="height:16px"></div>
+ <div class="grid-2">
+ <div class="card">
+ <h3 class="section-title">Daily financial breakdown</h3>
+ <div class="review-row"><span>Charging fees billed</span><strong>${money(charging)}</strong></div>
+ <div class="review-row"><span>Charging payments collected</span><strong>${money(collected)}</strong></div>
+ <div class="review-row"><span>POS customer charges</span><strong>${money(pos)}</strong></div>
+ <div class="review-row"><span>Expenses</span><strong>${money(expenses)}</strong></div>
+ <div class="review-row"><strong>Cash-flow estimate</strong><strong>${money(collected+pos-expenses)}</strong></div>
+ </div>
+ <div class="card">
+ <h3 class="section-title">Activity</h3>
+ <div class="review-row"><span>Charging transactions</span><strong>${charges.length}</strong></div>
+ <div class="review-row"><span>POS transactions</span><strong>${cachedPOS.filter(p=>p.created_at.slice(0,10)===day).length}</strong></div>
+ <div class="review-row"><span>Expense records</span><strong>${cachedExpenses.filter(e=>e.expense_date===day).length}</strong></div>
+ <p class="muted" style="font-size:11px;margin-top:15px">This is a daily cash-flow view, not a complete net-profit statement. Product cost of goods sold and provider settlement costs must also be reconciled.</p>
+ </div></div>
+ <div style="height:16px"></div>
+ <div class="card">
+ <h3 class="section-title">End-of-day review</h3>
+ <p class="muted">Review today's figures before closing. Closing records are retained for reference.</p>
+ <button class="btn primary" onclick="reviewDayClose()">Review and close day</button>
+ </div>`;
+ $("reportDate").addEventListener("change",()=>renderReportDate($("reportDate").value));
+}
+
+function renderReportDate(date){
+ if(!date)return;
+ const charges=cachedTransactions.filter(t=>t.dropoff_at.slice(0,10)===date&&t.status!=="cancelled");
+ const total=charges.reduce((s,t)=>s+Number(t.charging_fee),0);
+ const paid=charges.reduce((s,t)=>s+Number(t.amount_paid||0),0);
+ const expense=cachedExpenses.filter(e=>e.expense_date===date).reduce((s,e)=>s+Number(e.amount),0);
+ toast(`${date}: charging ${money(total)}, collected ${money(paid)}, expenses ${money(expense)}`);
+}
+
+async function reviewDayClose(){
+ const date=today();
+ const charges=cachedTransactions.filter(t=>t.dropoff_at.slice(0,10)===date&&t.status!=="cancelled");
+ const charging=charges.reduce((s,t)=>s+Number(t.charging_fee),0);
+ const unpaid=charges.reduce((s,t)=>s+Math.max(0,Number(t.charging_fee)-Number(t.amount_paid||0)),0);
+ const pos=cachedPOS.filter(p=>p.created_at.slice(0,10)===date&&p.status==="completed")
+  .reduce((s,p)=>s+Number(p.customer_charge),0);
+ const expenses=cachedExpenses.filter(e=>e.expense_date===date).reduce((s,e)=>s+Number(e.amount),0);
+ modal("End-of-day review","Check the totals before closing",`
+ <div class="review-box">
+ <div class="review-row"><span>Charging fees</span><strong>${money(charging)}</strong></div>
+ <div class="review-row"><span>Charging collected</span><strong>${money(charges.reduce((s,t)=>s+Number(t.amount_paid||0),0))}</strong></div>
+ <div class="review-row"><span>Outstanding</span><strong>${money(unpaid)}</strong></div>
+ <div class="review-row"><span>POS charges</span><strong>${money(pos)}</strong></div>
+ <div class="review-row"><span>Expenses</span><strong>${money(expenses)}</strong></div>
+ </div>
+ <p class="muted" style="font-size:11px">This closing records the figures currently available. It does not prevent future corrections or guarantee cash reconciliation.</p>
+ `,`
+ <button class="btn" onclick="closeModal()">Go back</button>
+ <button class="btn primary" onclick="saveDayClose()">Confirm day close</button>
+ `);
+}
+
+async function saveDayClose(){
+ if(profile.role!=="owner"){toast("Only the owner can close the day.");return;}
+ const date=today();
+ const charges=cachedTransactions.filter(t=>t.dropoff_at.slice(0,10)===date&&t.status!=="cancelled");
+ const charging=charges.reduce((s,t)=>s+Number(t.charging_fee),0);
+ const paid=charges.reduce((s,t)=>s+Number(t.amount_paid||0),0);
+ const unpaid=charges.reduce((s,t)=>s+Math.max(0,Number(t.charging_fee)-Number(t.amount_paid||0)),0);
+ const pos=cachedPOS.filter(p=>p.created_at.slice(0,10)===date&&p.status==="completed")
+  .reduce((s,p)=>s+Number(p.customer_charge),0);
+ const expenses=cachedExpenses.filter(e=>e.expense_date===date).reduce((s,e)=>s+Number(e.amount),0);
+ try{
+  const {error}=await db.from("daily_closings").insert({
+   business_date:date,charging_income:charging,
+   pos_income:pos,expenses_total:expenses,unpaid_total:unpaid,
+   cash_collected:paid,closed_by:currentUser.id
+  });
+  if(error)throw error;
+  closeModal();toast("Daily closing saved.");await renderPage();
+ }catch(error){toast("Closing failed: "+error.message);}
+}
+
+// ------------------------------------------------------------
+// SETTINGS
+// ------------------------------------------------------------
+
+async function renderSettings(){
+ if(profile.role!=="owner"){showPage("dashboard");return;}
+ const {data:s}=await db.from("business_settings").select("*").eq("id",1).single();
+ $("main").innerHTML=`
+ ${pageHead("Business settings","Owner-only business configuration")}
+ <div class="card">
+ <form id="settingsForm">
+ <div class="form-grid">
+ ${field("Business name","settingName","text",s.business_name)}
+ ${field("Daily closing time","settingTime","time",s.daily_closing_time)}
+ ${field("Phone charging price (₦)","settingPhone","number",s.phone_charging_price)}
+ ${field("Power bank charging price (₦)","settingPower","number",s.power_bank_charging_price)}
+ ${field("Battery charging price (₦)","settingBattery","number",s.battery_charging_price)}
+ </div>
+ </form>
+ <div class="modal-actions"><button class="btn primary" onclick="reviewSettings()">Review settings</button></div>
+ </div>
+ <div style="height:16px"></div>
+ <div class="card">
+ <h3 class="section-title">Staff account management</h3>
+ <p class="muted">Create staff accounts in Supabase Authentication. New accounts receive the staff role by default. The owner account must be promoted through the protected profile setup process.</p>
+ </div>`;
+}
+
+function reviewSettings(){
+ const v={
+  business_name:$("settingName").value.trim(),
+  daily_closing_time:$("settingTime").value,
+  phone_charging_price:Number($("settingPhone").value),
+  power_bank_charging_price:Number($("settingPower").value),
+  battery_charging_price:Number($("settingBattery").value)
+ };
+ if(!v.business_name||!v.daily_closing_time||Object.values(v).some(x=>typeof x==="number"&&x<0)){toast("Check settings.");return;}
+ window.pendingSettings=v;
+ modal("Confirm business settings","Review changes before saving",`
+ <div class="review-box">${Object.entries(v).map(([k,val])=>`<div class="review-row"><span>${escapeHtml(k.replaceAll("_"," "))}</span><strong>${escapeHtml(val)}</strong></div>`).join("")}</div>
+ `,`
+ <button class="btn" onclick="renderSettings()">Go back</button>
+ <button class="btn primary" onclick="saveSettings()">Confirm and save</button>
+ `);
+}
+
+async function saveSettings(){
+ try{
+  const {error}=await db.from("business_settings").update({
+   ...window.pendingSettings,updated_by:currentUser.id,updated_at:new Date().toISOString()
+  }).eq("id",1);
+  if(error)throw error;
+  closeModal();toast("Settings updated.");await renderPage();
+ }catch(error){toast("Settings update failed: "+error.message);}
+}
+
+// ------------------------------------------------------------
+// SERVICE WORKER REGISTRATION
+// ------------------------------------------------------------
+
+if("serviceWorker" in navigator && location.protocol.startsWith("http")){
+ window.addEventListener("load",()=>{
+  navigator.serviceWorker.register("/sw.js").catch(error=>{
+   console.error("Service worker registration failed",error);
+  });
+ });
+}
+
+initialise();
+</script>
+</body>
+</html>
