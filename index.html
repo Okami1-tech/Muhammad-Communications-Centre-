@@ -1903,6 +1903,314 @@ initialise();
 
 })();
 </script>
+<script>
+/* ==========================================
+   MUHAMMAD COMMUNICATIONS CENTRE
+   ADDITIVE PRODUCT / STOCK MANAGER
+   ========================================== */
+(() => {
+  "use strict";
 
+  if (window.__addStockOverrideInstalled) return;
+  window.__addStockOverrideInstalled = true;
+
+  const style = document.createElement("style");
+  style.textContent = `
+    #stockAddButton {
+      position: fixed;
+      right: 20px;
+      bottom: 25px;
+      z-index: 99990;
+      border: 0;
+      border-radius: 14px;
+      padding: 15px 21px;
+      background: #16a36a;
+      color: white;
+      font-weight: 800;
+      font-size: 14px;
+      box-shadow: 0 8px 25px #0005;
+      cursor: pointer;
+    }
+
+    #stockAddOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      background: rgba(0,0,0,.78);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 15px;
+      overflow-y: auto;
+    }
+
+    #stockAddOverlay .stock-panel {
+      width: 100%;
+      max-width: 440px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: #17231f;
+      color: white;
+      border: 1px solid #34483e;
+      border-radius: 18px;
+      padding: 22px;
+    }
+
+    #stockAddOverlay h2 {
+      margin: 0 0 7px;
+    }
+
+    #stockAddOverlay .stock-sub {
+      color: #a8b8af;
+      font-size: 13px;
+      margin-bottom: 20px;
+    }
+
+    #stockAddOverlay label {
+      display: block;
+      margin: 13px 0 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #c5d3ca;
+    }
+
+    #stockAddOverlay input,
+    #stockAddOverlay select {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 13px;
+      border: 1px solid #40564a;
+      border-radius: 10px;
+      background: #101a15;
+      color: white;
+      font-size: 15px;
+      outline: none;
+    }
+
+    #stockAddOverlay .stock-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 22px;
+    }
+
+    #stockAddOverlay button {
+      flex: 1;
+      padding: 13px;
+      border: 0;
+      border-radius: 10px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    #stockSaveButton {
+      background: #16a36a;
+      color: white;
+    }
+
+    #stockCancelButton {
+      background: #34443a;
+      color: white;
+    }
+  `;
+  document.head.appendChild(style);
+
+  function isSalesPage() {
+    const text = document.body.innerText || "";
+    return text.includes("Product sales") &&
+           text.includes("Available products");
+  }
+
+  function createButton() {
+    if (!isSalesPage()) {
+      document.getElementById("stockAddButton")?.remove();
+      return;
+    }
+
+    if (document.getElementById("stockAddButton")) return;
+
+    const button = document.createElement("button");
+    button.id = "stockAddButton";
+    button.textContent = "＋ Add Stock";
+    button.onclick = openStockForm;
+
+    document.body.appendChild(button);
+  }
+
+  function openStockForm() {
+    if (document.getElementById("stockAddOverlay")) return;
+
+    const overlay = document.createElement("div");
+    overlay.id = "stockAddOverlay";
+
+    overlay.innerHTML = `
+      <div class="stock-panel">
+        <h2>＋ Add New Product</h2>
+        <div class="stock-sub">
+          Register a product and add its opening stock.
+        </div>
+
+        <form id="stockAddForm">
+
+          <label>Product name *</label>
+          <input id="stockProductName"
+            placeholder="e.g. Type-C Charging Cable"
+            required>
+
+          <label>Category</label>
+          <input id="stockCategory"
+            placeholder="e.g. Chargers, Cables, Accessories">
+
+          <label>SKU (optional)</label>
+          <input id="stockSKU"
+            placeholder="Product code">
+
+          <label>Quantity received *</label>
+          <input id="stockQuantity"
+            type="number" min="1" step="1"
+            placeholder="e.g. 20" required>
+
+          <label>Buying price per item (₦) *</label>
+          <input id="stockPurchasePrice"
+            type="number" min="0" step="0.01"
+            placeholder="e.g. 1500" required>
+
+          <label>Selling price per item (₦) *</label>
+          <input id="stockSellingPrice"
+            type="number" min="0" step="0.01"
+            placeholder="e.g. 2500" required>
+
+          <label>Low stock alert quantity</label>
+          <input id="stockLowAlert"
+            type="number" min="0" step="1"
+            value="5">
+
+          <div class="stock-actions">
+            <button type="button"
+              id="stockCancelButton">Cancel</button>
+
+            <button type="submit"
+              id="stockSaveButton">Save Product</button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    document.body.appendChild(overlay);
+
+    overlay.querySelector("#stockCancelButton")
+      .onclick = () => overlay.remove();
+
+    overlay.addEventListener("click", event => {
+      if (event.target === overlay) overlay.remove();
+    });
+
+    overlay.querySelector("#stockAddForm")
+      .addEventListener("submit", saveProduct);
+  }
+
+  async function saveProduct(event) {
+    event.preventDefault();
+
+    const saveButton =
+      document.getElementById("stockSaveButton");
+
+    try {
+      if (typeof db === "undefined") {
+        throw new Error("Supabase connection is unavailable.");
+      }
+
+      if (typeof currentUser === "undefined" || !currentUser?.id) {
+        throw new Error("Please log in again before adding stock.");
+      }
+
+      const name =
+        document.getElementById("stockProductName").value.trim();
+
+      const category =
+        document.getElementById("stockCategory").value.trim();
+
+      const sku =
+        document.getElementById("stockSKU").value.trim();
+
+      const quantity = Number(
+        document.getElementById("stockQuantity").value
+      );
+
+      const purchasePrice = Number(
+        document.getElementById("stockPurchasePrice").value
+      );
+
+      const sellingPrice = Number(
+        document.getElementById("stockSellingPrice").value
+      );
+
+      const lowStock = Number(
+        document.getElementById("stockLowAlert").value || 5
+      );
+
+      if (!name || !Number.isInteger(quantity) || quantity < 1 ||
+          !Number.isFinite(purchasePrice) || purchasePrice < 0 ||
+          !Number.isFinite(sellingPrice) || sellingPrice < 0 ||
+          !Number.isInteger(lowStock) || lowStock < 0) {
+        throw new Error("Please enter valid product details.");
+      }
+
+      saveButton.disabled = true;
+      saveButton.textContent = "Saving...";
+
+      const product = {
+        name,
+        category: category || null,
+        sku: sku || null,
+        purchase_price: purchasePrice,
+        selling_price: sellingPrice,
+        stock_quantity: quantity,
+        low_stock_alert: lowStock,
+        active: true,
+        created_by: currentUser.id
+      };
+
+      const { data, error } = await db
+        .from("products")
+        .insert(product)
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      alert(
+        "Alhamdulilah! Product added successfully.\n\n" +
+        data.name + "\n" +
+        "Available stock: " + data.stock_quantity
+      );
+
+      document.getElementById("stockAddOverlay")?.remove();
+
+      // Refresh the app so the new product appears in Sales.
+      location.reload();
+
+    } catch (error) {
+      console.error("Add stock error:", error);
+
+      alert("Could not add product:\n" + error.message);
+
+      if (saveButton) {
+        saveButton.disabled = false;
+        saveButton.textContent = "Save Product";
+      }
+    }
+  }
+
+  const observer = new MutationObserver(createButton);
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true
+  });
+
+  createButton();
+
+})();
+</script>
 </body>
 </html>
