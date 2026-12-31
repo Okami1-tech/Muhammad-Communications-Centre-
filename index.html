@@ -119,6 +119,36 @@ td{padding:12px;border-top:1px solid var(--line);font-size:12px}
  .form-grid{grid-template-columns:1fr}.full{grid-column:auto}.user-pill{display:none}
  .page-head{margin-bottom:17px}.mobile-only{display:block}
 }
+  /* FORCE DARK MODE */
+:root {
+  color-scheme: dark;
+  --bg:#101713;
+  --surface:#19231e;
+  --surface2:#202c25;
+  --ink:#e6eee9;
+  --muted:#9aa99f;
+  --line:#303e35;
+  --green:#45bd83;
+  --green2:#203d2e;
+  --red:#ff7777;
+  --redbg:#422525;
+  --amber:#e9b75e;
+  --amberbg:#40351f;
+}
+
+body,.login-screen {background:#101713!important;color:#e6eee9!important}
+.sidebar,.mobile-nav,.card,.login-card,.modal,.table-wrap {background:#19231e!important;color:#e6eee9!important;border-color:#303e35!important}
+input,select,textarea,.search-input {background:#111b15!important;color:#e6eee9!important;border-color:#303e35!important}
+th {background:#202c25!important;color:#a9b8ae!important}
+td {color:#e6eee9!important;border-color:#303e35!important}
+.btn:not(.primary):not(.dark):not(.danger) {background:#25332b!important;color:#e6eee9!important;border-color:#303e35!important}
+.nav-btn {color:#a9b8ae!important}
+.nav-btn.active,.nav-btn:hover {background:#203d2e!important;color:#45bd83!important}
+.slot {background:#19231e!important;color:#e6eee9!important;border-color:#303e35!important}
+.slot.occupied {background:#203e2d!important;color:#69d99b!important}
+.slot.overdue {background:#452727!important;color:#ff9292!important}
+.review-box {background:#202c25!important;border-color:#303e35!important}
+.modal-backdrop {background:rgba(0,0,0,.8)!important}
 </style>
 </head>
 
