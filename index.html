@@ -17,56 +17,28 @@
 
 <style>
 :root {
-  --bg:#f4f6f5;
-  --surface:#ffffff;
-  --surface2:#f8faf9;
-  --ink:#202b27;
-  --muted:#78847e;
-  --line:#e5eae7;
-  --green:#176b4a;
-  --green2:#e8f4ed;
-  --red:#bd4545;
-  --redbg:#fff0ef;
-  --amber:#a36b16;
-  --amberbg:#fff6e5;
-  --radius:14px;
-  --shadow:0 3px 15px rgba(20,40,30,.045);
+  --bg:#f4f6f5;--surface:#fff;--surface2:#f8faf9;
+  --ink:#202b27;--muted:#78847e;--line:#e5eae7;
+  --green:#176b4a;--green2:#e8f4ed;--red:#bd4545;
+  --redbg:#fff0ef;--amber:#a36b16;--amberbg:#fff6e5;
+  --radius:14px;--shadow:0 3px 15px rgba(20,40,30,.045);
 }
 *{box-sizing:border-box}
-body{
-  margin:0;background:var(--bg);color:var(--ink);
-  font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  font-size:14px;line-height:1.5;
-}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;line-height:1.5}
 button,input,select,textarea{font:inherit}
 button{cursor:pointer}
 button:disabled{opacity:.5;cursor:not-allowed}
 .hidden{display:none!important}
 .app{min-height:100vh}
-.topbar{
-  height:66px;background:#17231f;color:white;
-  display:flex;align-items:center;justify-content:space-between;
-  padding:0 24px;position:sticky;top:0;z-index:20;
-}
+.topbar{height:66px;background:#17231f;color:white;display:flex;align-items:center;justify-content:space-between;padding:0 24px;position:sticky;top:0;z-index:20}
 .brand{display:flex;align-items:center;gap:11px;font-weight:750;font-size:17px}
 .brand img{width:36px;height:36px;object-fit:cover;border-radius:9px;background:#fff}
 .top-right{display:flex;align-items:center;gap:12px}
 .user-pill{font-size:12px;color:#d6e4dc}
 .layout{display:flex;max-width:1600px;margin:auto;min-height:calc(100vh - 66px)}
-.sidebar{
-  width:230px;flex-shrink:0;padding:22px 14px;
-  border-right:1px solid var(--line);background:#fff;
-}
-.nav-label{
-  font-size:10px;text-transform:uppercase;letter-spacing:1.2px;
-  color:#9aa49e;font-weight:750;padding:12px 12px 7px;
-}
-.nav-btn{
-  display:flex;align-items:center;gap:11px;width:100%;
-  border:0;background:transparent;text-align:left;
-  padding:11px 12px;border-radius:9px;color:#63716a;
-  margin:2px 0;font-weight:600;font-size:13px;
-}
+.sidebar{width:230px;flex-shrink:0;padding:22px 14px;border-right:1px solid var(--line);background:#fff}
+.nav-label{font-size:10px;text-transform:uppercase;letter-spacing:1.2px;color:#9aa49e;font-weight:750;padding:12px 12px 7px}
+.nav-btn{display:flex;align-items:center;gap:11px;width:100%;border:0;background:transparent;text-align:left;padding:11px 12px;border-radius:9px;color:#63716a;margin:2px 0;font-weight:600;font-size:13px}
 .nav-btn:hover,.nav-btn.active{background:var(--green2);color:var(--green)}
 .nav-icon{width:20px;text-align:center;font-size:16px}
 .main{flex:1;min-width:0;padding:27px 30px 60px}
@@ -75,20 +47,13 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .page-head p{margin:0;color:var(--muted);font-size:13px}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
 .grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.card{
-  background:var(--surface);border:1px solid var(--line);
-  border-radius:var(--radius);padding:18px;box-shadow:var(--shadow);
-  min-width:0;
-}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow);min-width:0}
 .stat-label{font-size:12px;color:var(--muted);font-weight:600}
 .stat-value{font-size:25px;font-weight:780;margin-top:7px;letter-spacing:-.6px}
 .stat-foot{font-size:11px;color:var(--muted);margin-top:4px}
 .section-title{font-size:15px;font-weight:750;margin:0 0 14px}
 .toolbar{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-bottom:15px}
-.btn{
-  border:1px solid var(--line);background:white;color:var(--ink);
-  padding:9px 13px;border-radius:9px;font-weight:650;font-size:12px;
-}
+.btn{border:1px solid var(--line);background:white;color:var(--ink);padding:9px 13px;border-radius:9px;font-weight:650;font-size:12px}
 .btn:hover{background:#f5f8f6}
 .btn.primary{background:var(--green);color:white;border-color:var(--green)}
 .btn.primary:hover{background:#10583c}
@@ -97,14 +62,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .btn.dark{background:#25332d;color:#fff;border-color:#25332d}
 .field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .field label{font-size:12px;font-weight:700;color:#59675f}
-.field input,.field select,.field textarea,
-.search-input{
-  width:100%;border:1px solid #dfe6e1;border-radius:9px;
-  background:white;padding:10px 11px;outline:none;color:var(--ink);
-}
-.field input:focus,.field select:focus,.field textarea:focus,.search-input:focus{
-  border-color:#4a9974;box-shadow:0 0 0 3px #e5f2e9;
-}
+.field input,.field select,.field textarea,.search-input{width:100%;border:1px solid #dfe6e1;border-radius:9px;background:white;padding:10px 11px;outline:none;color:var(--ink)}
+.field input:focus,.field select:focus,.field textarea:focus,.search-input:focus{border-color:#4a9974;box-shadow:0 0 0 3px #e5f2e9}
 .field textarea{min-height:75px;resize:vertical}
 .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
 .full{grid-column:1/-1}
@@ -112,19 +71,12 @@ button:disabled{opacity:.5;cursor:not-allowed}
 table{width:100%;border-collapse:collapse;min-width:600px}
 th{text-align:left;background:#f8faf9;color:#77837c;font-size:10px;text-transform:uppercase;letter-spacing:.6px;padding:12px}
 td{padding:12px;border-top:1px solid var(--line);font-size:12px}
-.badge{
- display:inline-flex;padding:4px 8px;border-radius:30px;
- font-size:10px;font-weight:750;background:#edf1ee;color:#68746d;
-}
+.badge{display:inline-flex;padding:4px 8px;border-radius:30px;font-size:10px;font-weight:750;background:#edf1ee;color:#68746d}
 .badge.green{background:#e5f4eb;color:#176b4a}
 .badge.red{background:#fff0ef;color:#b34444}
 .badge.amber{background:#fff4df;color:#986511}
 .slot-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:9px}
-.slot{
- min-height:83px;border:1px solid var(--line);border-radius:11px;
- background:#fff;padding:10px 5px;text-align:center;
- display:flex;flex-direction:column;justify-content:center;gap:4px;
-}
+.slot{min-height:83px;border:1px solid var(--line);border-radius:11px;background:#fff;padding:10px 5px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:4px}
 .slot strong{font-size:17px}
 .slot small{font-size:10px;color:var(--muted)}
 .slot.occupied{background:#e7f4eb;border-color:#b9dcc5;color:#176b4a}
@@ -132,38 +84,18 @@ td{padding:12px;border-top:1px solid var(--line);font-size:12px}
 .slot.returned{background:#f1f2f2;border-color:#dce1de;color:#64716a}
 .slot:active{transform:scale(.98)}
 .empty{padding:35px;text-align:center;color:var(--muted)}
-.modal-backdrop{
- position:fixed;inset:0;background:rgba(14,25,19,.52);
- display:flex;align-items:center;justify-content:center;padding:16px;z-index:50;
-}
-.modal{
- width:min(540px,100%);max-height:92vh;overflow:auto;
- background:white;border-radius:16px;padding:22px;
- box-shadow:0 20px 70px rgba(0,0,0,.2);
-}
+.modal-backdrop{position:fixed;inset:0;background:rgba(14,25,19,.52);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
+.modal{width:min(540px,100%);max-height:92vh;overflow:auto;background:white;border-radius:16px;padding:22px;box-shadow:0 20px 70px rgba(0,0,0,.2)}
 .modal h2{font-size:18px;margin:0 0 5px}
 .modal-sub{color:var(--muted);font-size:12px;margin-bottom:18px}
 .modal-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px;flex-wrap:wrap}
-.photo-preview{
- width:100%;max-height:260px;object-fit:contain;
- background:#f1f3f2;border-radius:10px;margin-top:10px;
-}
+.photo-preview{width:100%;max-height:260px;object-fit:contain;background:#f1f3f2;border-radius:10px;margin-top:10px}
 .review-box{background:#f6f8f6;border:1px solid var(--line);border-radius:10px;padding:13px;margin-top:14px}
 .review-row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:12px}
-.toast{
- position:fixed;bottom:20px;left:50%;transform:translateX(-50%);
- background:#202b27;color:white;padding:12px 18px;border-radius:10px;
- z-index:100;box-shadow:var(--shadow);font-size:12px;max-width:90%;
-}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#202b27;color:white;padding:12px 18px;border-radius:10px;z-index:100;box-shadow:var(--shadow);font-size:12px;max-width:90%}
 .mobile-nav{display:none}
-.login-screen{
- min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;
- background:#f3f6f4;
-}
-.login-card{
- width:min(390px,100%);background:white;border:1px solid var(--line);
- padding:30px;border-radius:17px;box-shadow:var(--shadow);
-}
+.login-screen{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:#f3f6f4}
+.login-card{width:min(390px,100%);background:white;border:1px solid var(--line);padding:30px;border-radius:17px;box-shadow:var(--shadow)}
 .login-logo{width:65px;height:65px;object-fit:cover;border-radius:13px;margin-bottom:16px}
 .login-card h1{font-size:22px;margin:0 0 5px}
 .login-card p{font-size:13px;color:var(--muted);margin:0 0 22px}
@@ -174,39 +106,19 @@ td{padding:12px;border-top:1px solid var(--line);font-size:12px}
 .camera-actions{display:flex;gap:8px;margin-top:9px;flex-wrap:wrap}
 .report-total{font-size:21px;font-weight:800}
 .mobile-only{display:none}
-@media(max-width:1050px){
- .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
- .slot-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
-}
+.login-error{color:#b34444;margin-top:13px;font-size:12px;min-height:18px}
+.access-input{text-align:center;font-size:25px;font-weight:800;letter-spacing:7px;text-transform:uppercase}
+@media(max-width:1050px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.slot-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media(max-width:700px){
- .topbar{height:58px;padding:0 14px}
- .layout{display:block}
- .sidebar{display:none}
- .main{padding:20px 14px 90px}
- .page-head h1{font-size:21px}
- .grid{gap:9px}
- .card{padding:14px}
- .stat-value{font-size:21px}
- .slot-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
- .slot{min-height:72px}
- .grid-2{grid-template-columns:1fr}
- .mobile-nav{
-  display:flex;position:fixed;bottom:0;left:0;right:0;z-index:25;
-  background:white;border-top:1px solid var(--line);
-  justify-content:space-around;padding:7px 2px calc(7px + env(safe-area-inset-bottom));
- }
- .mobile-nav button{
-  border:0;background:transparent;color:#718078;
-  display:flex;flex-direction:column;align-items:center;gap:3px;
-  font-size:9px;font-weight:650;min-width:0;
- }
- .mobile-nav button.active{color:var(--green)}
- .mobile-nav span{font-size:18px}
- .form-grid{grid-template-columns:1fr}
- .full{grid-column:auto}
- .user-pill{display:none}
- .page-head{margin-bottom:17px}
- .mobile-only{display:block}
+ .topbar{height:58px;padding:0 14px}.layout{display:block}.sidebar{display:none}
+ .main{padding:20px 14px 90px}.page-head h1{font-size:21px}.grid{gap:9px}
+ .card{padding:14px}.stat-value{font-size:21px}.slot-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+ .slot{min-height:72px}.grid-2{grid-template-columns:1fr}
+ .mobile-nav{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:25;background:white;border-top:1px solid var(--line);justify-content:space-around;padding:7px 2px calc(7px + env(safe-area-inset-bottom))}
+ .mobile-nav button{border:0;background:transparent;color:#718078;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9px;font-weight:650;min-width:0}
+ .mobile-nav button.active{color:var(--green)}.mobile-nav span{font-size:18px}
+ .form-grid{grid-template-columns:1fr}.full{grid-column:auto}.user-pill{display:none}
+ .page-head{margin-bottom:17px}.mobile-only{display:block}
 }
 </style>
 </head>
@@ -216,20 +128,18 @@ td{padding:12px;border-top:1px solid var(--line);font-size:12px}
   <div class="login-card">
     <img src="/Mcc.jpg" class="login-logo" onerror="this.style.display='none'">
     <h1>Kiosk Tracker</h1>
-    <p>Business management and charging operations</p>
+    <p>Owner access · Business management system</p>
     <form id="loginForm">
       <div class="field">
-        <label>Email address</label>
-        <input id="loginEmail" type="email" required autocomplete="username">
+        <label for="accessCode">Access code</label>
+        <input id="accessCode" class="access-input" type="password"
+          required autocomplete="off" autocapitalize="characters"
+          maxlength="32" placeholder="••••">
       </div>
-      <div class="field">
-        <label>Password</label>
-        <input id="loginPassword" type="password" required autocomplete="current-password">
-      </div>
-      <button class="btn primary" style="width:100%;margin-top:7px" type="submit">Sign in</button>
+      <button id="loginButton" class="btn primary" style="width:100%;margin-top:7px" type="submit">Unlock Kiosk Tracker</button>
     </form>
-    <p id="loginError" style="color:#b34444;margin-top:13px"></p>
-    <div class="muted" style="font-size:11px">Accounts are created and managed through the business owner.</div>
+    <div id="loginError" class="login-error" role="alert"></div>
+    <div class="muted" style="font-size:11px">Authorised owner access only.</div>
   </div>
 </div>
 
@@ -241,7 +151,7 @@ td{padding:12px;border-top:1px solid var(--line);font-size:12px}
     </div>
     <div class="top-right">
       <span id="userDisplay" class="user-pill"></span>
-      <button class="btn dark small" id="logoutBtn">Sign out</button>
+      <button class="btn dark small" id="logoutBtn">Lock App</button>
     </div>
   </header>
 
@@ -290,21 +200,27 @@ let cachedExpenses = [];
 let cachedPOS = [];
 let selectedPhoto = null;
 let selectedPhotoType = null;
+let pendingDropoff = null;
+let inactivityTimer = null;
 
+const INACTIVITY_LIMIT_MS = 30 * 60 * 1000;
 const $ = id => document.getElementById(id);
 const money = value => "₦" + Number(value || 0).toLocaleString("en-NG",{minimumFractionDigits:2,maximumFractionDigits:2});
 const dateText = value => value ? new Date(value).toLocaleString("en-NG") : "—";
-const today = () => new Date().toISOString().slice(0,10);
+const today = () => {
+ const d=new Date();
+ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+};
 
 function toast(message){
-  $("toastRoot").innerHTML = `<div class="toast">${escapeHtml(message)}</div>`;
-  setTimeout(()=>{$("toastRoot").innerHTML="";},3200);
+ $("toastRoot").innerHTML = `<div class="toast">${escapeHtml(message)}</div>`;
+ setTimeout(()=>{$("toastRoot").innerHTML="";},3200);
 }
 
 function escapeHtml(value){
-  return String(value ?? "").replace(/[&<>"']/g,c=>({
-    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
-  })[c]);
+ return String(value ?? "").replace(/[&<>"']/g,c=>({
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ })[c]);
 }
 
 function pageHead(title,subtitle,button=""){
@@ -329,7 +245,7 @@ function modal(title,subtitle,content,actions){
   </div>
  </div>`;
  $("modalBackdrop").addEventListener("click",e=>{
-   if(e.target.id==="modalBackdrop") closeModal();
+  if(e.target.id==="modalBackdrop") closeModal();
  });
 }
 
@@ -344,9 +260,10 @@ function selectField(label,id,options){
 }
 
 function showPage(page){
+ if(page==="settings" && profile?.role!=="owner") page="dashboard";
  currentPage=page;
  document.querySelectorAll("[data-page]").forEach(b=>{
-   b.classList.toggle("active",b.dataset.page===page);
+  b.classList.toggle("active",b.dataset.page===page);
  });
  renderPage();
 }
@@ -355,63 +272,164 @@ document.querySelectorAll("[data-page]").forEach(button=>{
  button.addEventListener("click",()=>showPage(button.dataset.page));
 });
 
+function resetInactivityTimer(){
+ if(!currentUser)return;
+ clearTimeout(inactivityTimer);
+ inactivityTimer=setTimeout(()=>{
+  lockApp("App locked after 30 minutes of inactivity.");
+ },INACTIVITY_LIMIT_MS);
+}
+
+["pointerdown","keydown","touchstart","click"].forEach(eventName=>{
+ document.addEventListener(eventName,()=>{
+  if(currentUser) resetInactivityTimer();
+ },{passive:true});
+});
+
+async function lockApp(message="App locked. Enter your access code to continue."){
+ clearTimeout(inactivityTimer);
+ inactivityTimer=null;
+ try{
+  if(db) await db.auth.signOut({scope:"local"});
+ }catch(error){
+  console.error("Local sign-out error:",error);
+ }
+ currentUser=null;
+ profile=null;
+ $("app").classList.add("hidden");
+ $("loginScreen").classList.remove("hidden");
+ $("accessCode").value="";
+ $("loginError").textContent=message;
+ $("loginButton").disabled=false;
+ $("loginButton").textContent="Unlock Kiosk Tracker";
+ closeModal();
+}
+
 $("logoutBtn").addEventListener("click",async()=>{
- await db.auth.signOut();
- location.reload();
+ await lockApp("App locked. Enter your access code to continue.");
 });
 
 async function initialise(){
  try{
-   if(!window.KIOSK_CONFIG_PROMISE) throw new Error("Configuration file was not loaded.");
-   const config=await window.KIOSK_CONFIG_PROMISE;
-   db=window.supabase.createClient(
-     config.SUPABASE_URL,
-     config.SUPABASE_ANON_KEY
-   );
+  if(!window.KIOSK_CONFIG_PROMISE) throw new Error("Configuration file was not loaded.");
+  const config=await window.KIOSK_CONFIG_PROMISE;
 
-   const {data:{session}}=await db.auth.getSession();
-   if(session) await loadUser(session.user);
+  if(!config.SUPABASE_URL || !config.SUPABASE_ANON_KEY){
+   throw new Error("Supabase configuration is incomplete.");
+  }
 
-   db.auth.onAuthStateChange(async(event,session)=>{
-     if(event==="SIGNED_OUT") location.reload();
-     if(event==="SIGNED_IN" && session) await loadUser(session.user);
-   });
+  db=window.supabase.createClient(
+   config.SUPABASE_URL,
+   config.SUPABASE_ANON_KEY,
+   {
+    auth:{
+     persistSession:true,
+     autoRefreshToken:true,
+     detectSessionInUrl:false
+    }
+   }
+  );
+
+  const {data:{session},error}=await db.auth.getSession();
+  if(error) throw error;
+
+  if(session) await loadUser(session.user);
+
+  db.auth.onAuthStateChange((event,session)=>{
+   if(event==="SIGNED_OUT"){
+    currentUser=null;
+    profile=null;
+    clearTimeout(inactivityTimer);
+    $("app").classList.add("hidden");
+    $("loginScreen").classList.remove("hidden");
+   }
+   if(event==="SIGNED_IN" && session){
+    setTimeout(()=>{
+     loadUser(session.user).catch(async error=>{
+      console.error(error);
+      await lockApp("Owner access could not be verified. Please try again.");
+     });
+    },0);
+   }
+  });
  }catch(error){
-   $("loginError").textContent=error.message;
-   console.error(error);
+  $("loginError").textContent=error.message||"Unable to initialise the application.";
+  console.error(error);
  }
 }
 
 $("loginForm").addEventListener("submit",async event=>{
  event.preventDefault();
- $("loginError").textContent="Signing in...";
+ if(!db){
+  $("loginError").textContent="The application is still connecting. Try again.";
+  return;
+ }
+
+ const code=$("accessCode").value.trim();
+ if(!code){
+  $("loginError").textContent="Enter your access code.";
+  return;
+ }
+
+ const button=$("loginButton");
+ button.disabled=true;
+ button.textContent="Verifying…";
+ $("loginError").textContent="";
+
  try{
-  const {data,error}=await db.auth.signInWithPassword({
-   email:$("loginEmail").value.trim(),
-   password:$("loginPassword").value
+  const response=await fetch("/api/access",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({code})
   });
+
+  const result=await response.json().catch(()=>({}));
+
+  if(!response.ok) throw new Error(result.error||"Access verification failed.");
+  if(!result.token_hash) throw new Error("The access service returned an invalid response.");
+
+  const {data,error}=await db.auth.verifyOtp({
+   token_hash:result.token_hash,
+   type:"magiclink"
+  });
+
   if(error) throw error;
+  if(!data.user) throw new Error("Supabase did not return an owner account.");
+
   await loadUser(data.user);
+  $("accessCode").value="";
  }catch(error){
-  $("loginError").textContent=error.message;
+  console.error("Login error:",error);
+  $("loginError").textContent=error.message||"Unable to unlock the application.";
+ }finally{
+  button.disabled=false;
+  button.textContent="Unlock Kiosk Tracker";
  }
 });
 
 async function loadUser(user){
- currentUser=user;
- const {data,error}=await db.from("profiles").select("*").eq("id",user.id).single();
+ const {data,error}=await db.from("profiles")
+  .select("*").eq("id",user.id).single();
+
  if(error) throw error;
- if(!data.active) throw new Error("This account has been disabled.");
+
+ if(!data.active || data.role!=="owner"){
+  await db.auth.signOut({scope:"local"});
+  throw new Error("This account is not authorised for owner access.");
+ }
+
+ currentUser=user;
  profile=data;
 
  $("loginScreen").classList.add("hidden");
  $("app").classList.remove("hidden");
- $("userDisplay").textContent=(profile.full_name||user.email)+" · "+profile.role;
+ $("userDisplay").textContent=(profile.full_name||user.email)+" · Owner";
 
  document.querySelectorAll(".owner-only").forEach(el=>{
-   el.classList.toggle("hidden",profile.role!=="owner");
+  el.classList.toggle("hidden",profile.role!=="owner");
  });
 
+ resetInactivityTimer();
  await showPage("dashboard");
 }
 
@@ -457,20 +475,18 @@ async function renderPage(){
 
 function renderDashboard(){
  const day=today();
- const charges=cachedTransactions.filter(t=>t.dropoff_at.slice(0,10)===day && t.status!=="cancelled");
+ const charges=cachedTransactions.filter(t=>t.dropoff_at?.slice(0,10)===day && t.status!=="cancelled");
  const active=cachedTransactions.filter(t=>t.status==="on_board");
  const chargeIncome=charges.reduce((s,t)=>s+Number(t.amount_paid||0),0);
  const unpaid=active.reduce((s,t)=>s+Math.max(0,Number(t.charging_fee)-Number(t.amount_paid||0)),0);
- const salesToday=window._salesToday||0;
- const posIncome=cachedPOS.filter(t=>t.created_at.slice(0,10)===day && t.status==="completed")
+ const posIncome=cachedPOS.filter(t=>t.created_at?.slice(0,10)===day && t.status==="completed")
   .reduce((s,t)=>s+Number(t.customer_charge||0),0);
  const expenses=cachedExpenses.filter(e=>e.expense_date===day).reduce((s,e)=>s+Number(e.amount),0);
- const occupied=active.length;
 
  $("main").innerHTML=`
  ${pageHead("Dashboard","Your business overview for "+new Date().toLocaleDateString("en-NG",{dateStyle:"full"}))}
  <div class="grid">
- ${stat("Charging slots occupied",occupied+"/70",`${70-occupied} available slots`)}
+ ${stat("Charging slots occupied",active.length+"/70",`${70-active.length} available slots`)}
  ${stat("Charging payments collected",money(chargeIncome),"Payments recorded today")}
  ${stat("POS service charges",money(posIncome),"Completed POS transactions")}
  ${stat("Outstanding charging",money(unpaid),"Outstanding balances on active devices")}
@@ -491,7 +507,7 @@ function renderDashboard(){
    <h3 class="section-title">Today's activity</h3>
    <div class="review-row"><span>Charging transactions</span><strong>${charges.length}</strong></div>
    <div class="review-row"><span>Devices currently on board</span><strong>${active.length}</strong></div>
-   <div class="review-row"><span>POS transactions</span><strong>${cachedPOS.filter(t=>t.created_at.slice(0,10)===day).length}</strong></div>
+   <div class="review-row"><span>POS transactions</span><strong>${cachedPOS.filter(t=>t.created_at?.slice(0,10)===day).length}</strong></div>
    <div class="review-row"><span>Expenses recorded</span><strong>${cachedExpenses.filter(e=>e.expense_date===day).length}</strong></div>
    <div class="review-row"><span>Today's expenses</span><strong>${money(expenses)}</strong></div>
   </div>
@@ -543,6 +559,7 @@ function slotAction(slotId){
 
 function openDropoff(slotId){
  selectedPhoto=null;
+ pendingDropoff=null;
  modal("New device drop-off","Slot "+String(slotId).padStart(3,"0"),`
  <form id="dropForm">
   <div class="form-grid">
@@ -612,11 +629,8 @@ async function uploadPhoto(transactionId,type,file){
  });
  if(error) throw error;
  const {error:recordError}=await db.from("charging_photos").insert({
-  transaction_id:transactionId,
-  photo_type:type,
-  storage_path:path,
-  captured_at:new Date().toISOString(),
-  uploaded_by:currentUser.id
+  transaction_id:transactionId,photo_type:type,storage_path:path,
+  captured_at:new Date().toISOString(),uploaded_by:currentUser.id
  });
  if(recordError) throw recordError;
 }
@@ -625,7 +639,11 @@ function reviewDropoff(slotId){
  const category=$("dropCategory").value;
  const fee=Number($("dropFee").value);
  const file=$("dropPhoto").files[0];
+ const notes=$("dropNotes").value.trim();
+
  if(!file||!Number.isFinite(fee)||fee<0){toast("Add a photograph and valid fee.");return;}
+
+ pendingDropoff={slotId,category,fee,notes,file};
  selectedPhoto=file;
  selectedPhotoType="dropoff";
 
@@ -640,26 +658,34 @@ function reviewDropoff(slotId){
  <p class="muted" style="font-size:11px">Confirm only after checking the photograph and details.</p>
  `,`
  <button class="btn" onclick="openDropoff(${slotId})">Go back / retake</button>
- <button class="btn primary" onclick="saveDropoff(${slotId})">Confirm and save</button>
+ <button class="btn primary" onclick="saveDropoff()">Confirm and save</button>
  `);
 }
 
-async function saveDropoff(slotId){
- const category=$("dropCategory")?.value;
- const fee=Number($("dropFee")?.value);
- const notes=$("dropNotes")?.value||"";
- const file=selectedPhoto;
- if(!file){toast("Photograph missing.");return;}
+async function saveDropoff(){
+ const details=pendingDropoff;
+ if(!details?.file){toast("Drop-off details or photograph missing.");return;}
+
  const btn=document.querySelector(".modal .btn.primary");
  if(btn){btn.disabled=true;btn.textContent="Saving…";}
+
  try{
   const {data,error}=await db.from("charging_transactions").insert({
-   slot_id:slotId,category,charging_fee:fee,
-   payment_status:"unpaid",amount_paid:0,
-   status:"on_board",notes,created_by:currentUser.id
+   slot_id:details.slotId,
+   category:details.category,
+   charging_fee:details.fee,
+   payment_status:"unpaid",
+   amount_paid:0,
+   status:"on_board",
+   notes:details.notes,
+   created_by:currentUser.id
   }).select().single();
+
   if(error) throw error;
-  await uploadPhoto(data.id,"dropoff",file);
+
+  await uploadPhoto(data.id,"dropoff",details.file);
+  pendingDropoff=null;
+  selectedPhoto=null;
   closeModal();
   toast("Device drop-off saved.");
   await renderPage();
@@ -675,8 +701,10 @@ async function saveDropoff(slotId){
 // ------------------------------------------------------------
 
 async function openPickup(transaction){
- const {data:photos}=await db.from("charging_photos").select("*")
+ const {data:photos,error}=await db.from("charging_photos").select("*")
   .eq("transaction_id",transaction.id);
+ if(error){toast("Unable to load device photographs.");return;}
+
  let photoHtml="";
  for(const photo of photos||[]){
   const {data}=await db.storage.from("charging-photos").createSignedUrl(photo.storage_path,300);
@@ -827,7 +855,7 @@ function filterHistory(){
  const status=$("historyStatus").value;
  const payment=$("historyPayment").value;
  const list=cachedTransactions.filter(t=>
-  (!q||String(t.slot_id).includes(q)||t.category.includes(q))&&
+  (!q||String(t.slot_id).includes(q)||String(t.category||"").toLowerCase().includes(q))&&
   (!status||t.status===status)&&(!payment||t.payment_status===payment)
  );
  $("historyTable").innerHTML=list.length?`
@@ -977,7 +1005,7 @@ function saleValues(){
  const p=cachedProducts.find(p=>p.id===$("saleProduct").value);
  const qty=Number($("saleQuantity").value);
  const discount=Number($("saleDiscount").value);
- if(!p||!Number.isInteger(qty)||qty<1||qty>p.stock_quantity||discount<0)return null;
+ if(!p||!Number.isInteger(qty)||qty<1||qty>p.stock_quantity||!Number.isFinite(discount)||discount<0||discount>p.selling_price*qty)return null;
  return {product:p,qty,discount,total:Math.max(0,p.selling_price*qty-discount)};
 }
 
@@ -1040,7 +1068,7 @@ async function saveSale(){
 // ------------------------------------------------------------
 
 function renderPOS(){
- const day=cachedPOS.filter(p=>p.created_at.slice(0,10)===today()&&p.status==="completed");
+ const day=cachedPOS.filter(p=>p.created_at?.slice(0,10)===today()&&p.status==="completed");
  const fees=day.reduce((s,p)=>s+Number(p.customer_charge),0);
  $("main").innerHTML=`
  ${pageHead("POS transactions","Track withdrawals, deposits and service charges",`<button class="btn primary" onclick="openPOSForm()">Record POS</button>`)}
@@ -1188,45 +1216,26 @@ async function saveExpense(){
 // FINANCIAL REPORTS
 // ------------------------------------------------------------
 
-function renderReports(){
- const day=today();
- const charges=cachedTransactions.filter(t=>t.dropoff_at.slice(0,10)===day&&t.status!=="cancelled");
+function getReportData(date){
+ const charges=cachedTransactions.filter(t=>t.dropoff_at?.slice(0,10)===date&&t.status!=="cancelled");
  const charging=charges.reduce((s,t)=>s+Number(t.charging_fee),0);
  const collected=charges.reduce((s,t)=>s+Number(t.amount_paid||0),0);
  const unpaid=charges.reduce((s,t)=>s+Math.max(0,Number(t.charging_fee)-Number(t.amount_paid||0)),0);
- const pos=cachedPOS.filter(p=>p.created_at.slice(0,10)===day&&p.status==="completed")
-  .reduce((s,p)=>s+Number(p.customer_charge),0);
- const expenses=cachedExpenses.filter(e=>e.expense_date===day).reduce((s,e)=>s+Number(e.amount),0);
- const salesToday=cachedTransactions.filter(t=>t.dropoff_at.slice(0,10)===day).length;
+ const posRecords=cachedPOS.filter(p=>p.created_at?.slice(0,10)===date&&p.status==="completed");
+ const pos=posRecords.reduce((s,p)=>s+Number(p.customer_charge),0);
+ const expenses=cachedExpenses.filter(e=>e.expense_date===date).reduce((s,e)=>s+Number(e.amount),0);
+ return {charges,charging,collected,unpaid,posRecords,pos,expenses};
+}
+
+function renderReports(){
+ const day=today();
  $("main").innerHTML=`
  ${pageHead("Financial reports","Daily business overview and financial breakdown")}
  <div class="toolbar">
  <label class="field" style="max-width:190px">Report date<input id="reportDate" type="date" value="${day}"></label>
  <button class="btn" onclick="renderReports()">Refresh</button>
  </div>
- <div class="grid">
- ${stat("Charging fees",money(charging),"Fees billed today")}
- ${stat("Charging collected",money(collected),"Payments received")}
- ${stat("Outstanding",money(unpaid),"Unpaid charging balances")}
- ${stat("POS charges",money(pos),"Customer POS charges")}
- </div>
- <div style="height:16px"></div>
- <div class="grid-2">
- <div class="card">
- <h3 class="section-title">Daily financial breakdown</h3>
- <div class="review-row"><span>Charging fees billed</span><strong>${money(charging)}</strong></div>
- <div class="review-row"><span>Charging payments collected</span><strong>${money(collected)}</strong></div>
- <div class="review-row"><span>POS customer charges</span><strong>${money(pos)}</strong></div>
- <div class="review-row"><span>Expenses</span><strong>${money(expenses)}</strong></div>
- <div class="review-row"><strong>Cash-flow estimate</strong><strong>${money(collected+pos-expenses)}</strong></div>
- </div>
- <div class="card">
- <h3 class="section-title">Activity</h3>
- <div class="review-row"><span>Charging transactions</span><strong>${charges.length}</strong></div>
- <div class="review-row"><span>POS transactions</span><strong>${cachedPOS.filter(p=>p.created_at.slice(0,10)===day).length}</strong></div>
- <div class="review-row"><span>Expense records</span><strong>${cachedExpenses.filter(e=>e.expense_date===day).length}</strong></div>
- <p class="muted" style="font-size:11px;margin-top:15px">This is a daily cash-flow view, not a complete net-profit statement. Product cost of goods sold and provider settlement costs must also be reconciled.</p>
- </div></div>
+ <div id="reportContent"></div>
  <div style="height:16px"></div>
  <div class="card">
  <h3 class="section-title">End-of-day review</h3>
@@ -1234,32 +1243,48 @@ function renderReports(){
  <button class="btn primary" onclick="reviewDayClose()">Review and close day</button>
  </div>`;
  $("reportDate").addEventListener("change",()=>renderReportDate($("reportDate").value));
+ renderReportDate(day);
 }
 
 function renderReportDate(date){
  if(!date)return;
- const charges=cachedTransactions.filter(t=>t.dropoff_at.slice(0,10)===date&&t.status!=="cancelled");
- const total=charges.reduce((s,t)=>s+Number(t.charging_fee),0);
- const paid=charges.reduce((s,t)=>s+Number(t.amount_paid||0),0);
- const expense=cachedExpenses.filter(e=>e.expense_date===date).reduce((s,e)=>s+Number(e.amount),0);
- toast(`${date}: charging ${money(total)}, collected ${money(paid)}, expenses ${money(expense)}`);
+ const d=getReportData(date);
+ $("reportContent").innerHTML=`
+ <div class="grid">
+ ${stat("Charging fees",money(d.charging),"Fees billed on selected date")}
+ ${stat("Charging collected",money(d.collected),"Payments received")}
+ ${stat("Outstanding",money(d.unpaid),"Outstanding charging balances")}
+ ${stat("POS charges",money(d.pos),"Customer POS charges")}
+ </div>
+ <div style="height:16px"></div>
+ <div class="grid-2">
+ <div class="card">
+ <h3 class="section-title">Daily financial breakdown</h3>
+ <div class="review-row"><span>Charging fees billed</span><strong>${money(d.charging)}</strong></div>
+ <div class="review-row"><span>Charging payments collected</span><strong>${money(d.collected)}</strong></div>
+ <div class="review-row"><span>POS customer charges</span><strong>${money(d.pos)}</strong></div>
+ <div class="review-row"><span>Expenses</span><strong>${money(d.expenses)}</strong></div>
+ <div class="review-row"><strong>Cash-flow estimate</strong><strong>${money(d.collected+d.pos-d.expenses)}</strong></div>
+ </div>
+ <div class="card">
+ <h3 class="section-title">Activity</h3>
+ <div class="review-row"><span>Charging transactions</span><strong>${d.charges.length}</strong></div>
+ <div class="review-row"><span>POS transactions</span><strong>${d.posRecords.length}</strong></div>
+ <div class="review-row"><span>Expense records</span><strong>${cachedExpenses.filter(e=>e.expense_date===date).length}</strong></div>
+ <p class="muted" style="font-size:11px;margin-top:15px">This is a daily cash-flow view, not a complete net-profit statement. Product cost of goods sold and provider settlement costs must also be reconciled.</p>
+ </div></div>`;
 }
 
 async function reviewDayClose(){
  const date=today();
- const charges=cachedTransactions.filter(t=>t.dropoff_at.slice(0,10)===date&&t.status!=="cancelled");
- const charging=charges.reduce((s,t)=>s+Number(t.charging_fee),0);
- const unpaid=charges.reduce((s,t)=>s+Math.max(0,Number(t.charging_fee)-Number(t.amount_paid||0)),0);
- const pos=cachedPOS.filter(p=>p.created_at.slice(0,10)===date&&p.status==="completed")
-  .reduce((s,p)=>s+Number(p.customer_charge),0);
- const expenses=cachedExpenses.filter(e=>e.expense_date===date).reduce((s,e)=>s+Number(e.amount),0);
+ const d=getReportData(date);
  modal("End-of-day review","Check the totals before closing",`
  <div class="review-box">
- <div class="review-row"><span>Charging fees</span><strong>${money(charging)}</strong></div>
- <div class="review-row"><span>Charging collected</span><strong>${money(charges.reduce((s,t)=>s+Number(t.amount_paid||0),0))}</strong></div>
- <div class="review-row"><span>Outstanding</span><strong>${money(unpaid)}</strong></div>
- <div class="review-row"><span>POS charges</span><strong>${money(pos)}</strong></div>
- <div class="review-row"><span>Expenses</span><strong>${money(expenses)}</strong></div>
+ <div class="review-row"><span>Charging fees</span><strong>${money(d.charging)}</strong></div>
+ <div class="review-row"><span>Charging collected</span><strong>${money(d.collected)}</strong></div>
+ <div class="review-row"><span>Outstanding</span><strong>${money(d.unpaid)}</strong></div>
+ <div class="review-row"><span>POS charges</span><strong>${money(d.pos)}</strong></div>
+ <div class="review-row"><span>Expenses</span><strong>${money(d.expenses)}</strong></div>
  </div>
  <p class="muted" style="font-size:11px">This closing records the figures currently available. It does not prevent future corrections or guarantee cash reconciliation.</p>
  `,`
@@ -1271,18 +1296,12 @@ async function reviewDayClose(){
 async function saveDayClose(){
  if(profile.role!=="owner"){toast("Only the owner can close the day.");return;}
  const date=today();
- const charges=cachedTransactions.filter(t=>t.dropoff_at.slice(0,10)===date&&t.status!=="cancelled");
- const charging=charges.reduce((s,t)=>s+Number(t.charging_fee),0);
- const paid=charges.reduce((s,t)=>s+Number(t.amount_paid||0),0);
- const unpaid=charges.reduce((s,t)=>s+Math.max(0,Number(t.charging_fee)-Number(t.amount_paid||0)),0);
- const pos=cachedPOS.filter(p=>p.created_at.slice(0,10)===date&&p.status==="completed")
-  .reduce((s,p)=>s+Number(p.customer_charge),0);
- const expenses=cachedExpenses.filter(e=>e.expense_date===date).reduce((s,e)=>s+Number(e.amount),0);
+ const d=getReportData(date);
  try{
   const {error}=await db.from("daily_closings").insert({
-   business_date:date,charging_income:charging,
-   pos_income:pos,expenses_total:expenses,unpaid_total:unpaid,
-   cash_collected:paid,closed_by:currentUser.id
+   business_date:date,charging_income:d.charging,
+   pos_income:d.pos,expenses_total:d.expenses,unpaid_total:d.unpaid,
+   cash_collected:d.collected,closed_by:currentUser.id
   });
   if(error)throw error;
   closeModal();toast("Daily closing saved.");await renderPage();
@@ -1295,7 +1314,9 @@ async function saveDayClose(){
 
 async function renderSettings(){
  if(profile.role!=="owner"){showPage("dashboard");return;}
- const {data:s}=await db.from("business_settings").select("*").eq("id",1).single();
+ const {data:s,error}=await db.from("business_settings").select("*").eq("id",1).single();
+ if(error){$("main").innerHTML=`<div class="card"><h3>Unable to load settings</h3><p>${escapeHtml(error.message)}</p></div>`;return;}
+
  $("main").innerHTML=`
  ${pageHead("Business settings","Owner-only business configuration")}
  <div class="card">
@@ -1313,7 +1334,7 @@ async function renderSettings(){
  <div style="height:16px"></div>
  <div class="card">
  <h3 class="section-title">Staff account management</h3>
- <p class="muted">Create staff accounts in Supabase Authentication. New accounts receive the staff role by default. The owner account must be promoted through the protected profile setup process.</p>
+ <p class="muted">This deployment currently uses owner-only access through the XEE7 verification process. Do not share the owner access code with staff.</p>
  </div>`;
 }
 
@@ -1325,7 +1346,7 @@ function reviewSettings(){
   power_bank_charging_price:Number($("settingPower").value),
   battery_charging_price:Number($("settingBattery").value)
  };
- if(!v.business_name||!v.daily_closing_time||Object.values(v).some(x=>typeof x==="number"&&x<0)){toast("Check settings.");return;}
+ if(!v.business_name||!v.daily_closing_time||Object.values(v).some(x=>typeof x==="number"&&(!Number.isFinite(x)||x<0))){toast("Check settings.");return;}
  window.pendingSettings=v;
  modal("Confirm business settings","Review changes before saving",`
  <div class="review-box">${Object.entries(v).map(([k,val])=>`<div class="review-row"><span>${escapeHtml(k.replaceAll("_"," "))}</span><strong>${escapeHtml(val)}</strong></div>`).join("")}</div>
