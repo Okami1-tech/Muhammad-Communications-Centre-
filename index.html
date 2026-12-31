@@ -1402,5 +1402,215 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")){
 
 initialise();
 </script>
+  
+<script>
+/* KIOSK TRACKER — ADDITIVE PAYMENT PANEL */
+(() => {
+  "use strict";
+
+  const config = window.KIOSK_CONFIG;
+  if (!config || !window.supabase) return;
+
+  const projectRef = new URL(config.SUPABASE_URL)
+    .hostname.split(".")[0];
+
+  const api = config.SUPABASE_URL.replace(/\/$/, "");
+  const key = config.SUPABASE_ANON_KEY;
+
+  function getToken() {
+    try {
+      const saved = localStorage.getItem(
+        `sb-${projectRef}-auth-token`
+      );
+      return saved ? JSON.parse(saved).access_token : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function request(path, options = {}) {
+    const token = getToken();
+
+    if (!token) {
+      throw new Error("Please sign in again.");
+    }
+
+    const response = await fetch(api + path, {
+      ...options,
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        ...(options.headers || {})
+      }
+    });
+
+    const result = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(
+        result.message || result.error || "Payment request failed."
+      );
+    }
+
+    return result;
+  }
+
+  async function addPaymentPanel(modal) {
+    const heading = modal.querySelector(".modal-head h3");
+    if (!heading) return;
+
+    const match = heading.textContent.match(/Collection\s*·\s*Slot\s*(\d+)/i);
+    if (!match || modal.querySelector("#kioskPaymentPanel")) return;
+
+    const slot = Number(match[1]);
+    const form = modal.querySelector("form.field-grid");
+
+    if (!form) return;
+
+    const panel = document.createElement("div");
+    panel.id = "kioskPaymentPanel";
+    panel.className = "review-box";
+    panel.style.marginBottom = "15px";
+
+    panel.innerHTML = `
+      <div style="font-weight:800;font-size:15px;margin-bottom:8px">
+        💳 Record payment
+      </div>
+      <div id="kioskPaymentBalance" class="sub">
+        Checking outstanding balance…
+      </div>
+      <div style="margin-top:12px">
+        <label for="kioskPaymentMethod">Payment method</label>
+        <select id="kioskPaymentMethod">
+          <option value="cash">Cash</option>
+          <option value="transfer">Transfer</option>
+        </select>
+      </div>
+      <button
+        type="button"
+        class="btn primary"
+        id="kioskMarkPaid"
+        disabled
+        style="width:100%;margin-top:12px"
+      >
+        Mark as Paid
+      </button>
+      <p id="kioskPaymentMessage" class="sub" style="margin-top:9px">
+        This records the outstanding balance against this transaction.
+      </p>
+    `;
+
+    form.parentNode.insertBefore(panel, form);
+
+    const balanceBox = panel.querySelector("#kioskPaymentBalance");
+    const button = panel.querySelector("#kioskMarkPaid");
+    const message = panel.querySelector("#kioskPaymentMessage");
+
+    try {
+      const rows = await request(
+        `/rest/v1/charging_transactions?select=id,slot_id,charging_fee,amount_paid,status&slot_id=eq.${slot}&status=eq.on_board&limit=1`
+      );
+
+      const tx = rows[0];
+
+      if (!tx) {
+        throw new Error("No active charging transaction found for this slot.");
+      }
+
+      const outstanding = Math.max(
+        0,
+        Number(tx.charging_fee || 0) -
+        Number(tx.amount_paid || 0)
+      );
+
+      if (outstanding <= 0) {
+        balanceBox.innerHTML =
+          "<strong style='color:#45bd83'>Fully paid ✓</strong>";
+        button.textContent = "Already Paid";
+        button.disabled = true;
+        message.textContent =
+          "You can proceed with the collection photograph.";
+        return;
+      }
+
+      const formatted = "₦" + outstanding.toLocaleString("en-NG", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+
+      balanceBox.innerHTML =
+        `Outstanding balance: <strong>${formatted}</strong>`;
+
+      button.disabled = false;
+
+      button.onclick = async () => {
+        const method = panel.querySelector(
+          "#kioskPaymentMethod"
+        ).value;
+
+        button.disabled = true;
+        button.textContent = "Recording payment…";
+        message.textContent = "Please wait. Do not close this screen.";
+
+        try {
+          await request("/rest/v1/rpc/record_charging_payment", {
+            method: "POST",
+            body: JSON.stringify({
+              p_transaction_id: tx.id,
+              p_payment_method: method
+            })
+          });
+
+          button.textContent = "Payment Recorded ✓";
+          balanceBox.innerHTML =
+            "<strong style='color:#45bd83'>Fully paid ✓</strong>";
+
+          message.innerHTML =
+            "Payment saved successfully. Close this screen and reopen this slot to continue collection with the updated payment record.";
+
+          button.style.background = "#24744f";
+          button.style.borderColor = "#24744f";
+
+          setTimeout(() => {
+            const close = document.getElementById("closeModal");
+            if (close) close.click();
+
+            alert(
+              "Payment recorded successfully! Reopen the occupied slot to take the collection photograph."
+            );
+          }, 700);
+
+        } catch (error) {
+          button.disabled = false;
+          button.textContent = "Mark as Paid";
+          message.textContent = error.message;
+          message.style.color = "#ff7777";
+        }
+      };
+
+    } catch (error) {
+      balanceBox.textContent = error.message;
+      message.textContent = "Payment panel could not load.";
+      message.style.color = "#ff7777";
+    }
+  }
+
+  const root = document.getElementById("modalRoot");
+  if (!root) return;
+
+  const observer = new MutationObserver(() => {
+    const modal = root.querySelector(".modal");
+    if (modal) addPaymentPanel(modal);
+  });
+
+  observer.observe(root, {
+    childList: true,
+    subtree: true
+  });
+
+})();
+</script>
+
 </body>
 </html>
