@@ -2212,5 +2212,31 @@ initialise();
 
 })();
 </script>
+  <style>
+#stockAddButton {
+  position: static !important;
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  margin: 15px 0 !important;
+  box-sizing: border-box !important;
+  z-index: 10 !important;
+  box-shadow: none !important;
+}
+</style>
+
+<script>
+(() => {
+  const button = document.getElementById("stockAddButton");
+  if (!button) return;
+
+  const target = [...document.querySelectorAll("h1,h2,h3")]
+    .find(el => el.textContent.trim() === "Product sales");
+
+  if (target) {
+    target.insertAdjacentElement("afterend", button);
+  }
+})();
+</script>
 </body>
 </html>
