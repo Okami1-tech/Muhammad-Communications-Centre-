@@ -1821,5 +1821,88 @@ initialise();
 })();
 </script>
 
+<script>
+/* KIOSK TRACKER — ADDITIVE MARK AS PAID FIX */
+(() => {
+  "use strict";
+
+  const root = document.getElementById("modalRoot");
+  if (!root) return;
+
+  function addPaymentButton() {
+    const modal = root.querySelector(".modal");
+    if (!modal) return;
+
+    const heading = modal.querySelector("h2");
+    if (!heading || heading.textContent.trim() !== "Collect device") return;
+
+    // Prevent duplicate buttons.
+    if (modal.querySelector("#additiveMarkPaid")) return;
+
+    // Find the transaction from the existing collection modal.
+    const reviewButton = [...modal.querySelectorAll("button")]
+      .find(button =>
+        button.getAttribute("onclick")?.includes("reviewPickup(")
+      );
+
+    if (!reviewButton) return;
+
+    const match = reviewButton.getAttribute("onclick")
+      .match(/reviewPickup\('([^']+)'\)/);
+
+    if (!match) return;
+
+    const transactionId = match[1];
+
+    const transaction = cachedTransactions.find(
+      item => item.id === transactionId
+    );
+
+    if (!transaction) return;
+
+    const paid = Number(transaction.amount_paid || 0);
+    const fee = Number(transaction.charging_fee || 0);
+    const balance = Math.max(0, fee - paid);
+
+    // No payment button is needed when fully paid.
+    if (balance <= 0) return;
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = "additiveMarkPaid";
+    button.className = "btn primary";
+    button.style.width = "100%";
+    button.style.marginTop = "12px";
+    button.style.padding = "12px";
+    button.style.fontWeight = "800";
+    button.textContent =
+      "💳 Record Payment · ₦" +
+      balance.toLocaleString("en-NG");
+
+    // Insert above the collection review action.
+    reviewButton.parentNode.insertBefore(button, reviewButton);
+
+    button.addEventListener("click", () => {
+      closeModal();
+      recordChargePayment(transactionId);
+    });
+  }
+
+  // Watch for collection modals created by the original application.
+  const observer = new MutationObserver(() => {
+    addPaymentButton();
+  });
+
+  observer.observe(root, {
+    childList: true,
+    subtree: true
+  });
+
+  // Also check if a modal is already open.
+  addPaymentButton();
+
+})();
+</script>
+
 </body>
 </html>
